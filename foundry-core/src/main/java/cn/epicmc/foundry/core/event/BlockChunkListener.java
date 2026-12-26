@@ -73,7 +73,8 @@ public final class BlockChunkListener implements Listener {
                 var saved = new SimpleBlockInstance(row.id(), key, at, BlockState.valueOf(row.state()));
                 cn.epicmc.foundry.api.block.BlockInstance restored;
                 if (definition instanceof MachineDefinition machine) {
-                    var processor = new ProcessingMachine(row.id(), key, at, machine.machineSpec());
+                    var processor = machine.createMachine(row.id(), at.clone(),
+                        () -> new ProcessingMachine(row.id(), key, at, machine.machineSpec()));
                     if (!row.payload().isEmpty()) processor.loadSnapshot(row.payload());
                     else processor.setState(saved.getState());
                     restored = processor;
