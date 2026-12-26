@@ -44,20 +44,28 @@ returns the empty bucket. After 10 steps of 5 ticks each, right-click with
 an empty main hand to collect 9 iron nuggets. One batch costs 100 EU and
 250 mB of water. Breaking the demo block deletes its contents. Use a test world.
 
+## Reloading addon content
+
+Change `nuggets` (1–64) or `energy-per-step` (0–4000) in
+`plugins/FoundryWasher/config.yml`, then run `/foundrywasher reload` with the
+existing demo permission. Invalid YAML or out-of-range values leave the active
+recipe unchanged. Try changing the yield mid-batch: the reserved batch keeps
+its output and cost, the next one uses the new values.
+
+See [registry reloads and migration](PROCESSING.md#registry-reloads) for the API.
+
 ## Processing API
 
 See [the example addon](examples/example-machine/src/main/java/cn/epicmc/example/WasherPlugin.java).
 Implement `MachineDefinition` on the block and provide a `MachineSpec` with
 EU capacity, mB per tank, items per buffer and ticks per step. This opts into
 the standard processor and supersedes the custom block factory. Register
-`Recipe` values under their own IDs in `FoundryRegistries.RECIPES`. Use a
-new recipe ID if changing a recipe while old batches may be saved.
+`Recipe` values under their own IDs in `FoundryRegistries.RECIPES`. Keep recipe IDs stable for compatible updates so paused machines can resume.
 
 On the owning region, `FoundryAPI.getMachine(location)` returns a loaded
 machine. Energy and fluids are also available via `FoundryCapabilities`.
 Amounts are integers. Pass `true` to simulate. Tank 0 accepts input and tank 1
-supplies output. The two item buffers track material counts without custom
-metadata. Addons must validate item metadata before consuming real stacks.
+supplies output. Use the exact item methods for stacks with metadata. Material-only methods access plain items.
 Before processing begins, `withdrawInput` and `drainInput` recover unwanted feed.
 
 Matching uses the lowest lexicographic recipe ID for the target definition.
