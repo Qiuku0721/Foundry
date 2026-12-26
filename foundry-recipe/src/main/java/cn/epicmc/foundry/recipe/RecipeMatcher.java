@@ -16,15 +16,25 @@ public final class RecipeMatcher {
     public static Optional<Match> resolve(Collection<Recipe> recipes, NamespacedKey machine,
                                           Map<ItemKey, Integer> items, FluidStack fluid) {
         var view = Map.copyOf(items);
-        return recipes.stream().filter(r -> r.machine().equals(machine))
-            .sorted(Comparator.comparing(r -> r.id().toString()))
-            .map(r -> {
-                var result = r.resolver() == null
-                    ? Optional.of(new Batch(Batch.vanilla(r.inputs()), r.fluidInput(),
-                        Batch.vanilla(r.outputs()), r.fluidOutput()))
-                    : r.resolver().resolve(view, fluid);
-                return result.filter(b -> b.available(view, fluid)).map(b -> new Match(r, b));
-            }).flatMap(Optional::stream).findFirst();
+        var ordered = recipes.stream().filter(r -> r.machine().equals(machine))
+            .sorted(Comparator.comparing(r -> r.id().toString())).toList();
+        for (Recipe recipe : ordered) {
+            if (recipe.resolver() != null) {
+                var batch = recipe.resolver().resolve(view, fluid);
+                if (batch.isPresent() && batch.get().available(view, fluid))
+                    return Optional.of(new Match(recipe, batch.get()));
+                continue;
+            }
+            // Avoid allocating a full batch for every non-matching material recipe.
+            var need = recipe.fluidInput();
+            if (!need.isEmpty() && (!need.sameFluid(fluid) || need.getAmount() > fluid.getAmount())) continue;
+            if (recipe.inputs().entrySet().stream().allMatch(e ->
+                    view.getOrDefault(ItemKey.vanilla(e.getKey()), 0) >= e.getValue())) {
+                return Optional.of(new Match(recipe, new Batch(Batch.vanilla(recipe.inputs()), need,
+                    Batch.vanilla(recipe.outputs()), recipe.fluidOutput())));
+            }
+        }
+        return Optional.empty();
     }
 
     /** Legacy material-only lookup excludes dynamic recipes. */

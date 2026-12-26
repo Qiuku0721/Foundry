@@ -177,8 +177,12 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         }
         // Pin a rolled result even when the output buffer is temporarily full.
         // A player can still withdraw uncharged inputs before the first step.
-        if (recipe.resolver() != null && count(batch.outputs()) <= spec.itemCapacity()
-                && batch.fluidOutput().getAmount() <= spec.tankCapacity()) {
+        if (recipe.resolver() != null && (count(batch.outputs()) > spec.itemCapacity()
+                || batch.fluidOutput().getAmount() > spec.tankCapacity())) {
+            setState(BlockState.ERROR);
+            return;
+        }
+        if (recipe.resolver() != null) {
             reserved = batch;
             current = recipe.id();
         }
