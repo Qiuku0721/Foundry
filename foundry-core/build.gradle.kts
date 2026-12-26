@@ -1,4 +1,5 @@
 dependencies {
+    implementation(project(":foundry-gui"))
     api(project(":foundry-api"))
     implementation(project(":foundry-common"))
     implementation(project(":foundry-storage"))
