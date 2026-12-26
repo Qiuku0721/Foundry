@@ -92,7 +92,13 @@ public class FoundryBlockListener implements Listener {
             }
             BlockInstance instance;
             if (definition instanceof MachineDefinition machine) {
-                instance = new ProcessingMachine(java.util.UUID.randomUUID(), target, at, machine.machineSpec());
+                var uuid = java.util.UUID.randomUUID();
+                var key = target;
+                var runtime = machine.createMachine(uuid, at.clone(),
+                    () -> new ProcessingMachine(uuid, key, at, machine.machineSpec()));
+                if (!uuid.equals(runtime.getUniqueId()) || runtime.interval() < 1)
+                    throw new IllegalArgumentException("Invalid machine identity or interval");
+                instance = runtime;
             } else {
                 var factory = definition.getFactory();
                 instance = factory == null ? new SimpleBlockInstance(target, at)

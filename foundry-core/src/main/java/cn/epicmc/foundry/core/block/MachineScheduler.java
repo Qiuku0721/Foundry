@@ -3,7 +3,7 @@ package cn.epicmc.foundry.core.block;
 import cn.epicmc.foundry.api.block.BlockState;
 import cn.epicmc.foundry.api.recipe.Recipe;
 import cn.epicmc.foundry.api.registry.Registry;
-import cn.epicmc.foundry.machine.ProcessingMachine;
+import cn.epicmc.foundry.api.machine.MachineRuntime;
 import cn.epicmc.foundry.storage.DatabaseManager.ChunkKey;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.plugin.Plugin;
@@ -18,14 +18,14 @@ import java.util.logging.Level;
 final class MachineScheduler {
     private record Group(ChunkKey chunk, int interval) {}
     private static final class Batch {
-        final Set<ProcessingMachine> machines = ConcurrentHashMap.newKeySet();
+        final Set<MachineRuntime> machines = ConcurrentHashMap.newKeySet();
         ScheduledTask task;
     }
 
     private final Map<Group, Batch> batches = new HashMap<>();
     private final Plugin plugin;
     private final Registry<Recipe> recipes;
-    private final Consumer<ProcessingMachine> checkpoint;
+    private final Consumer<MachineRuntime> checkpoint;
     private record Index(int size, Map<NamespacedKey, List<Recipe>> byMachine) {}
     private volatile Index index = new Index(0, Map.of());
 
@@ -40,19 +40,20 @@ final class MachineScheduler {
                 for (Recipe recipe : recipes.values()) {
                     grouped.computeIfAbsent(recipe.machine(), ignored -> new ArrayList<>()).add(recipe);
                 }
+                grouped.replaceAll((key, list) -> List.copyOf(list));
                 index = new Index(size, grouped);
             }
             return index;
         }
     }
 
-    MachineScheduler(Plugin plugin, Registry<Recipe> recipes, Consumer<ProcessingMachine> checkpoint) {
+    MachineScheduler(Plugin plugin, Registry<Recipe> recipes, Consumer<MachineRuntime> checkpoint) {
         this.plugin = plugin;
         this.recipes = recipes;
         this.checkpoint = checkpoint;
     }
 
-    void add(ChunkKey chunk, ProcessingMachine machine) {
+    void add(ChunkKey chunk, MachineRuntime machine) {
         var group = new Group(chunk, machine.interval());
         var batch = batches.computeIfAbsent(group, key -> {
             var created = new Batch();
@@ -63,7 +64,7 @@ final class MachineScheduler {
         batch.machines.add(machine);
     }
 
-    void remove(ChunkKey chunk, ProcessingMachine machine) {
+    void remove(ChunkKey chunk, MachineRuntime machine) {
         var key = new Group(chunk, machine.interval());
         var batch = batches.get(key);
         if (batch == null) return;
