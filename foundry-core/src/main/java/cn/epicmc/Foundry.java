@@ -69,6 +69,7 @@ public class Foundry extends JavaPlugin {
         manager.createRegistry(FoundryRegistries.BLOCKS, true);
         manager.createRegistry(FoundryRegistries.ITEMS, true);
         manager.createRegistry(FoundryRegistries.RECIPES, true);
+        manager.createRegistry(FoundryRegistries.FLUIDS, true);
     }
 
     @Override
