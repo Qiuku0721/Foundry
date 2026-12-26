@@ -93,7 +93,24 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
     public Map<ItemKey, Integer> itemOutputs() { return Map.copyOf(outputs); }
     public Set<CapabilityKey<?>> getCapabilities() { return Set.of(ENERGY, FLUID, MACHINE); }
 
+    private Ports ports;
+
+    public void configurePorts(Ports layout) { ports = layout; }
+
+    @Override public long refundFluid(FluidStack fluid) {
+        long amount = volumeUsage().map(v -> Math.min(v.available(), fluid.getAmount())).orElse(fluid.getAmount());
+        return product.fill(fluid.withAmount(amount), false);
+    }
+
     public <T extends Capability> Optional<T> getCapability(CapabilityKey<T> key, Direction side) {
+        if (ports != null) {
+            if (side == null || side == Direction.UNKNOWN) return Optional.empty();
+            var mode = (key.equals(ENERGY) ? ports.energy() : ports.fluid()).getOrDefault(side, PortMode.CLOSED);
+            if (mode == PortMode.CLOSED) return Optional.empty();
+            if (key.equals(ENERGY)) return Optional.of(key.getType().cast(mode.restrict(energy)));
+            if (key.equals(FLUID)) return Optional.of(key.getType().cast(mode.restrict(fluids)));
+            return Optional.empty(); // Do not expose an unrestricted MACHINE via a sided query.
+        }
         if (key.equals(ENERGY)) return Optional.of(key.getType().cast(energy));
         if (key.equals(FLUID)) return Optional.of(key.getType().cast(fluids));
         if (key.equals(MACHINE)) return Optional.of(key.getType().cast(this));

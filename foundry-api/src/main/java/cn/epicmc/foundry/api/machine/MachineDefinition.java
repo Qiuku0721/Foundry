@@ -19,5 +19,8 @@ public interface MachineDefinition extends BlockDefinition {
     default MachineRuntime createMachine(UUID id, Location at, Supplier<MachineRuntime> standard) {
         return standard.get();
     }
+    /** Null preserves unrestricted legacy queries. */
+    default cn.epicmc.foundry.api.capability.Ports ports() { return null; }
+
     @Override default boolean isMachine() { return true; }
 }

@@ -18,6 +18,7 @@ APIs directly. Folia support is experimental and needs live server testing.
 | [Thermal API](THERMAL.md) | Opt-in heat buffers, registered fuels, processing thresholds and region-local water cooling |
 | GUI and network | Initial form, session, node and network implementations |
 
+Addons can request [pumped fluid transfers through directional ports](PIPES.md).
 Automatic pipe transport, entity support and independent platform adapters are
 still under development. The design documents describe some planned features.
 
