@@ -29,9 +29,7 @@ import java.util.UUID;
  *      ↓
  * Runtime Operations
  *      ↓
- * Break Block
- *      ↓
- * Save State
+ * Unload (save state) or break (delete state)
  *      ↓
  * Remove Instance
  *      ↓
@@ -75,7 +73,8 @@ public interface BlockInstance {
     Location getLocation();
 
     /**
-     * Get the current state of this block.
+     * Get the current state of this block without world access. This must also
+     * be safe to read during shutdown from outside the owning region.
      * <p>
      * Block states represent the operational status:
      * <ul>

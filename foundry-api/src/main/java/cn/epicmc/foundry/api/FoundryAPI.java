@@ -4,6 +4,11 @@ import cn.epicmc.foundry.api.registry.RegistryManager;
 import com.google.common.annotations.Beta;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.Optional;
+import java.util.function.Function;
+import org.bukkit.Location;
+import cn.epicmc.foundry.api.block.BlockInstance;
+import cn.epicmc.foundry.api.machine.Machine;
 
 /**
  * Main API entry point for the Foundry framework.
@@ -41,6 +46,18 @@ public final class FoundryAPI {
      */
     private static final AtomicReference<RegistryManager> registryManager =
         new AtomicReference<>();
+
+    private static volatile Function<Location, Optional<BlockInstance>> lookup = at -> Optional.empty();
+
+    /** Internal runtime binding. */
+    public static void bindBlockLookup(Function<Location, Optional<BlockInstance>> provider) {
+        lookup = provider;
+    }
+
+    /** Query a loaded machine on the location's owning region thread. */
+    public static Optional<Machine> getMachine(Location at) {
+        return lookup.apply(at).filter(Machine.class::isInstance).map(Machine.class::cast);
+    }
 
     private FoundryAPI() {
         throw new UnsupportedOperationException("Utility class");
@@ -102,6 +119,7 @@ public final class FoundryAPI {
      * clear the registry manager reference.
      */
     public static void shutdown() {
+        lookup = at -> Optional.empty();
         registryManager.set(null);
     }
 

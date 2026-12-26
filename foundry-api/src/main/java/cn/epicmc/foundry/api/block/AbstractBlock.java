@@ -116,7 +116,7 @@ public abstract class AbstractBlock implements BlockDefinition {
 
     @Override
     public boolean isMachine() {
-        return false;
+        return this instanceof cn.epicmc.foundry.api.machine.MachineDefinition;
     }
 
     @Override

@@ -1,245 +1,153 @@
 # Foundry
 
-> A modern technology framework for Minecraft servers, providing modular systems for energy, fluids, machines, and automation.
+Foundry is an early-stage Java 21 framework for building technology addons on
+Paper. The plugin descriptor targets Minecraft 1.21.1. The project uses Paper
+APIs directly. Folia support is experimental and needs live server testing.
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://openjdk.org/)
-[![Paper](https://img.shields.io/badge/Paper-1.21-green.svg)](https://papermc.io/)
+## What works today
 
-## Overview
+| Area | Current implementation |
+| --- | --- |
+| Registries | Static unit registries, dynamic item and block registries, lifecycle and annotation scanning |
+| Custom blocks | Item ID lookup, placement factories, interaction hooks, break and explosion handling |
+| Storage | SQLite snapshots of block identity, world coordinates, definition and operational state |
+| API and utilities | Capability contracts, standard units, capacity helpers, immutable fluid stacks |
+| Energy and fluids | Bounded EU storage, single-fluid tanks in mB, simulated and partial transfers |
+| Machines | Region-local scheduling by chunk and interval, item and tank buffers, persisted progress |
+| Recipes | Dynamic registry, multi-item batches, optional fluid input and output, per-step energy cost |
+| GUI and network | Initial form, session, node and network implementations |
 
-Foundry is a comprehensive technology framework designed for Minecraft plugin developers. It provides a capability-based architecture for creating industrial-style content with energy systems, fluid handling, complex machines, and automation networks.
+Automatic pipe transport, entity support and independent platform adapters are
+still under development. The design documents describe some planned features.
 
-## Core Philosophy
+## Build and install
 
-- **Capability-Driven**: Machines declare what they can do, not what they are. Query capabilities at runtime without hard dependencies.
-- **Type-Safe**: Strong typing throughout the API prevents runtime errors and enables IDE assistance.
-- **Modular Design**: Use only the modules you need. Each system is independent yet interoperable.
-- **Performance-First**: Efficient tick handling, lazy evaluation, and async-ready architecture.
-- **Developer-Friendly**: Annotation-based registration, sensible defaults, and comprehensive documentation.
+Use the checked-in Gradle wrapper with JDK 21.
 
-## Architecture
-
-### Module Overview
-
-#### **foundry-api**
-Public API surface. Defines core interfaces, annotations, and contracts that all other modules implement.
-
-- Registry system with lifecycle management
-- Capability framework for extensible behaviors
-- Physical unit system (energy, fluids, temperature, pressure)
-- Type-safe identifiers and keys
-
-#### **foundry-core**
-Framework implementation and runtime engine.
-
-- Registry lifecycle orchestration
-- Annotation processor for auto-registration
-- Event system and hook points
-- Plugin integration layer
-
-#### **foundry-common**
-Shared utilities and data structures used across modules.
-
-- Common data types and constants
-- Serialization/deserialization utilities
-- Math and geometry helpers
-- Logging and debugging tools
-
-#### **foundry-block**
-Custom block system with state management.
-
-- Block definition and registration
-- Block state persistence
-- Block entity management
-- Custom block interactions
-
-#### **foundry-energy**
-Energy generation, storage, and distribution.
-
-- Energy handlers and storage implementations
-- Unit conversion (EU, RF, J, FE)
-- Energy network routing
-- Power generation and consumption APIs
-
-#### **foundry-fluid**
-Fluid handling and tank systems.
-
-- Fluid handlers and tank implementations
-- Fluid stack management
-- Pipe networks and flow simulation
-- Temperature-aware fluid properties
-
-#### **foundry-machine**
-Tick-based machine infrastructure.
-
-- Machine lifecycle management
-- Tick scheduling and optimization
-- Progress tracking and state machines
-- Multi-block structure support
-
-#### **foundry-gui**
-GUI system for machine interfaces.
-
-- Declarative GUI builder
-- Slot management and validation
-- Progress bars and status displays
-- Client-server synchronization
-
-#### **foundry-recipe**
-Recipe system for processing machines.
-
-- Recipe definition and matching
-- Recipe registry and lookup
-- Shapeless and shaped patterns
-- Custom recipe types
-
-#### **foundry-storage**
-Item and inventory management.
-
-- Item handler implementations
-- Slot-based inventory abstractions
-- Directional item routing
-- Filter and sorting systems
-
-#### **foundry-network**
-Network communication layer.
-
-- Packet system for client-server sync
-- Capability network propagation
-- Chunk-aware network segmentation
-- Bandwidth optimization
-
-#### **foundry-entity**
-Custom entity support for machines.
-
-- Entity-based machines (minecarts, drones)
-- Mobile capability providers
-- Entity persistence
-- Pathfinding integration
-
-#### **foundry-folia**
-Folia (multi-threaded server) compatibility layer.
-
-- Region-aware scheduling
-- Thread-safe capability access
-- Entity/block region checks
-- Fallback for non-Folia servers
-
-#### **foundry-platform**
-Platform abstraction for Bukkit/Paper/Spigot variants.
-
-- Platform detection and adaptation
-- Version-specific NMS bridges
-- Fallback implementations
-- Feature flag system
-
-## Quick Start
-
-### Installation
-
-Add Foundry to your plugin:
-
-**Gradle (Kotlin DSL)**
-```kotlin
-repositories {
-    maven("https://maven.pkg.github.com/ian171/Foundry") {
-        credentials {
-            username = project.findProperty("gpr.user") as String?
-            password = project.findProperty("gpr.token") as String?
-        }
-    }
-}
-
-dependencies {
-    compileOnly("io.github.ian171:foundry:0.0.1.2-SNAPSHOT")
-}
+```sh
+./gradlew test build
 ```
 
-**plugin.yml**
-```yaml
-depend: [Foundry]
-```
+Copy `build/libs/Foundry-<version>.jar` into the server's `plugins/` directory.
+The `-plain.jar` is not a deployable plugin. SQLite JDBC is bundled.
+The build group and version come from [gradle.properties](gradle.properties).
+The API compatibility constant is independent of the plugin build version.
 
-### Example: Creating a Generator
+## Try the ore washer
+
+Install the main Foundry JAR and the separate
+`examples/example-machine/build/libs/example-machine-<version>.jar`. Restart the
+server. The command `/foundrywasher` requires `foundry.example.washer` (op by
+default). Place the named crafting table. Right-click it with one plain coal,
+a water bucket and one raw iron. The machine accepts 400 EU per coal and
+returns the empty bucket. After 10 steps of 5 ticks each, right-click with
+an empty main hand to collect 9 iron nuggets. One batch costs 100 EU and
+250 mB of water. Breaking the demo block deletes its contents. Use a test world.
+
+## Processing API
+
+See [the example addon](examples/example-machine/src/main/java/cn/epicmc/example/WasherPlugin.java).
+Implement `MachineDefinition` on the block and provide a `MachineSpec` with
+EU capacity, mB per tank, items per buffer and ticks per step. This opts into
+the standard processor and supersedes the custom block factory. Register
+`Recipe` values under their own IDs in `FoundryRegistries.RECIPES`. Use a
+new recipe ID if changing a recipe while old batches may be saved.
+
+On the owning region, `FoundryAPI.getMachine(location)` returns a loaded
+machine. Energy and fluids are also available via `FoundryCapabilities`.
+Amounts are integers. Pass `true` to simulate. Tank 0 accepts input and tank 1
+supplies output. The two item buffers track material counts without custom
+metadata. Addons must validate item metadata before consuming real stacks.
+Before processing begins, `withdrawInput` and `drainInput` recover unwanted feed.
+
+Matching uses the lowest lexicographic recipe ID for the target definition.
+The first paid step locks that recipe. Inputs remain in the machine until
+completion. Missing energy, missing active recipes or full outputs pause the
+batch without additional charges. Loaded chunks share one regional task per
+interval. Unloading a chunk stops its tasks. No offline processing occurs.
+
+## Addon integration
+
+Declare `depend: [Foundry]` in the addon's `plugin.yml`. Compile against
+`foundry-api/build/libs/foundry-api-<version>.jar` and the Paper API as
+compile-only dependencies. Do not bundle a second copy of Foundry.
+For local Maven development, run `./gradlew publishToMavenLocal` and use
+`io.github.ian171:foundry-api:<version>` from `mavenLocal()`.
+
+Foundry scans its own JAR and dependent plugin JARs at enable time, including
+soft dependencies. Annotated classes need a no-argument constructor and may
+be created before the addon's own enable callback. Keep constructors independent
+of live world state. Match each annotation ID to the definition's ID.
+
+For example, put these definitions in separate Java files with the indicated
+imports. The item places a stone block with a custom identity.
 
 ```java
-@Foundry(namespace = "myplugin", id = "coal_generator")
-@FoundryBlock(material = Material.NOTE_BLOCK, isMachine = true)
-@FoundryMachine(tickInterval = 20)
-public class CoalGenerator implements CapabilityProvider {
-    
-    private final EnergyStorage energy = new SimpleEnergyStorage(10000);
-    
-    public void tick() {
-        if (hasFuel()) {
-            energy.insert(100.0, false); // Generate 100 EU/second
-        }
-    }
-    
-    @Override
-    public <T extends Capability> Optional<T> getCapability(
-        CapabilityKey<T> key, Direction side
-    ) {
-        if (key == FoundryCapabilities.ENERGY) {
-            return Optional.of(key.getType().cast(energy));
-        }
-        return Optional.empty();
-    }
-    
-    @Override
-    public Set<CapabilityKey<?>> getCapabilities() {
-        return Set.of(FoundryCapabilities.ENERGY);
+import cn.epicmc.foundry.api.annotations.Foundry;
+import cn.epicmc.foundry.api.annotations.FoundryBlock;
+import cn.epicmc.foundry.api.block.AbstractBlock;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+
+@Foundry(namespace = "demo", id = "casing")
+@FoundryBlock(material = Material.STONE)
+public final class Casing extends AbstractBlock {
+    public Casing() {
+        super(new NamespacedKey("demo", "casing"), Material.STONE, "Casing");
     }
 }
 ```
 
-## Documentation
+```java
+import cn.epicmc.foundry.api.annotations.Foundry;
+import cn.epicmc.foundry.api.annotations.FoundryItem;
+import cn.epicmc.foundry.api.item.AbstractItem;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 
-- [API Guide](docs/API_GUIDE.md) - Complete API documentation
-- [Examples](examples/) - Working example projects
-- [Registry System](docs/REGISTRY_SYSTEM.md) - Understanding the registry
-- [Development Plan](docs/PLAN.md) - Roadmap and architecture
-
-## Building
-
-```bash
-./gradlew build
+@Foundry(namespace = "demo", id = "casing_item")
+@FoundryItem(material = Material.STONE, placesBlock = "demo:casing")
+public final class CasingItem extends AbstractItem {
+    public CasingItem() {
+        super(new NamespacedKey("demo", "casing_item"), Material.STONE, "Casing");
+    }
+}
 ```
 
-Output: `build/libs/Foundry-<version>.jar`
+Give players the stack returned by `createItemStack(1)` on an
+instance of the item definition. A vanilla stone stack lacks the persistent
+`foundry:item_id` tag. An explicit `getBlockDefinition()` takes precedence
+over the annotation. Placement factories must avoid side effects until
+the placement succeeds. The framework invokes `@OnPlace` after registration.
 
-## Requirements
+## Storage and threading
 
-- **Java 21+**
-- **Paper 1.21+** (Spigot/Bukkit compatible)
-- **Gradle 8.5+** (for development)
+The plugin reads `plugins/Foundry/blocks.db` into a chunk index at startup.
+It queues placement and removal changes for batched SQLite writes every
+second. Machines checkpoint on their processing interval. Chunk unload and clean shutdown snapshot the current state. A crash
+can lose pending changes or state changes since the last snapshot. Stop the
+server before copying the database for a backup.
 
-## Contributing
+Chunk restoration checks the physical material and retains records for
+temporarily missing definitions. The default restored object is a
+`SimpleBlockInstance`. Override `BlockFactory.restore` to rebuild a custom
+instance while preserving its identity. Standard processors additionally persist
+their item buffers, tanks, energy, recipe ID and progress in a versioned payload.
+Existing block databases gain a payload column automatically. Arbitrary addon
+NBT and custom capabilities are outside this format.
 
-Contributions are welcome! Please:
+Access blocks from their owning region and inventories from the player
+scheduler. Block identity and state getters must be safe to read at shutdown
+without touching the world. Database workers handle immutable values only.
 
-1. Fork the repository
-2. Create a feature branch
-3. Follow existing code style
-4. Add tests for new functionality
-5. Submit a pull request
+## Verification
+
+The test suite covers registry initialization, fluid values, placement and
+cancellation, region scheduling with test doubles, chunk restoration and
+SQLite restarts. Before deploying, test with an addon on both Paper and Folia.
+Check protected placement and break events, explosion exclusions, chunk reload,
+server restart and simultaneous activity in distant regions.
 
 ## License
 
-Foundry is licensed under the [GNU General Public License v3.0](LICENSE).
-
-This allows you to:
-- Use Foundry in your plugins (including commercial ones)
-- Modify and distribute modified versions
-- Must disclose source code of modifications
-- Must use GPL v3 for derivative works
-
-## Support
-
-- **Issues**: [GitHub Issues](https://github.com/ian171/Foundry/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/ian171/Foundry/discussions)
-
----
-
-**Foundry** - Build industrial automation in Minecraft, the right way.
+[GNU General Public License v3.0](LICENSE)

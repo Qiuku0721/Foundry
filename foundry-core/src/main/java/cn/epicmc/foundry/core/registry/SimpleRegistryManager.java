@@ -56,7 +56,7 @@ public class SimpleRegistryManager implements RegistryManager {
         }
 
         // Check if we can modify
-        if (!registry.isOpen()) {
+        if (currentPhase == RegistrationPhase.SHUTDOWN || !registry.isOpen()) {
             throw new IllegalStateException(
                 "Cannot get mutable registry in " + currentPhase +
                 " phase: " + key

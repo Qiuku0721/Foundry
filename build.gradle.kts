@@ -7,8 +7,8 @@ plugins {
 }
 
 allprojects {
-    group = "io.github.ian171"
-    version = "0.0.1.3-SNAPSHOT"
+    group = providers.gradleProperty("group").get()
+    version = providers.gradleProperty("version").get()
 
     repositories {
         mavenCentral()
@@ -16,10 +16,36 @@ allprojects {
         maven("https://oss.sonatype.org/content/repositories/snapshots/")
     }
 }
+subprojects {
+    apply(plugin = "java")
+    apply(plugin = "java-library")
+
+    java {
+        toolchain {
+            languageVersion.set(JavaLanguageVersion.of(21))
+        }
+    }
+
+    tasks.withType<JavaCompile> {
+        options.encoding = "UTF-8"
+        options.release.set(21)
+    }
+
+    dependencies {
+        // Common test dependencies
+        testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+        testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    }
+
+    tasks.test {
+        useJUnitPlatform()
+    }
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {
-            groupId = "io.github.ian171"
+            groupId = project.group.toString()
             artifactId = "foundry"
             version = project.version.toString()
             pom{
@@ -46,7 +72,11 @@ publishing {
                     url.set("https://github.com/ian171/Foundry")
                 }
             }
-            from(components["java"])
+            artifact(tasks.named("shadowJar"))
+        }
+        create<MavenPublication>("api") {
+            artifactId = "foundry-api"
+            artifact(project(":foundry-api").tasks.named("jar"))
         }
     }
     repositories {
@@ -78,7 +108,7 @@ signing {
 
     // 只有在需要签名时才签署
     if (isPublishToMavenCentral) {
-        sign(publishing.publications["maven"])
+        sign(publishing.publications)
     }
 }
 // Root project configuration - Main plugin JAR
@@ -111,14 +141,15 @@ java {
 }
 
 tasks {
+    jar {
+        archiveClassifier.set("plain")
+    }
+
     shadowJar {
         archiveClassifier.set("")
         archiveFileName.set("Foundry-${project.version}.jar")
 
-        // Relocate dependencies to avoid conflicts
-        relocate("org.sqlite", "cn.epicmc.foundry.libs.sqlite")
-
-        // Exclude unnecessary files
+        // Keep org.sqlite intact so the native JDBC library can link its JNI methods.
         exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
 
         // Process resources
@@ -150,31 +181,5 @@ tasks {
         filesMatching("plugin.yml") {
             expand(props)
         }
-    }
-}
-
-subprojects {
-    apply(plugin = "java")
-    apply(plugin = "java-library")
-
-    java {
-        toolchain {
-            languageVersion.set(JavaLanguageVersion.of(21))
-        }
-    }
-
-    tasks.withType<JavaCompile> {
-        options.encoding = "UTF-8"
-        options.release.set(21)
-    }
-
-    dependencies {
-        // Common test dependencies
-        testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
-        testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    }
-
-    tasks.test {
-        useJUnitPlatform()
     }
 }

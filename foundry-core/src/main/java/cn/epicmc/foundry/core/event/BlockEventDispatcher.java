@@ -30,7 +30,7 @@ public class BlockEventDispatcher {
     private final Logger logger;
 
     // Cache for event handlers
-    private final Map<Class<?>, EventHandlers> handlerCache = new HashMap<>();
+    private final Map<Class<?>, EventHandlers> handlerCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public BlockEventDispatcher(BlockManager blockManager, Logger logger) {
         this.blockManager = Objects.requireNonNull(blockManager, "blockManager");
