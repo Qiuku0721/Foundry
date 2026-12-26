@@ -1,5 +1,6 @@
 package cn.epicmc.foundry.core.block;
 
+import cn.epicmc.foundry.api.block.BlockDefinition;
 import cn.epicmc.foundry.api.block.BlockInstance;
 import cn.epicmc.foundry.storage.DatabaseManager;
 import cn.epicmc.foundry.storage.DatabaseManager.ChunkKey;
@@ -29,8 +30,13 @@ public class BlockManager {
     }
 
     public BlockManager(DatabaseManager store, Plugin plugin, Registry<Recipe> recipes) {
+        this(store, plugin, recipes, null);
+    }
+
+    public BlockManager(DatabaseManager store, Plugin plugin, Registry<Recipe> recipes,
+                        Registry<BlockDefinition> definitions) {
         this.store = store;
-        scheduler = plugin == null ? null : new MachineScheduler(plugin, recipes, this::checkpoint);
+        scheduler = plugin == null ? null : new MachineScheduler(plugin, recipes, definitions, this::checkpoint);
     }
 
     private synchronized void checkpoint(MachineRuntime machine) {

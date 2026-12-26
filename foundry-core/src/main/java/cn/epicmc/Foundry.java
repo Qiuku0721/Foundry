@@ -80,7 +80,8 @@ public class Foundry extends JavaPlugin {
         } catch (java.io.IOException | java.sql.SQLException e) {
             throw new IllegalStateException("Cannot open Foundry block database", e);
         }
-        blockManager = new BlockManager(store, this, registryManager.getRegistry(FoundryRegistries.RECIPES));
+        blockManager = new BlockManager(store, this, registryManager.getRegistry(FoundryRegistries.RECIPES),
+            registryManager.getRegistry(FoundryRegistries.BLOCKS));
         FoundryAPI.bindBlockLookup(blockManager::getBlock);
 
         // Initialize event system
@@ -101,6 +102,7 @@ public class Foundry extends JavaPlugin {
         var chunks = new BlockChunkListener(store, blockManager,
             registryManager.getRegistry(FoundryRegistries.BLOCKS), getLogger());
         getServer().getPluginManager().registerEvents(chunks, this);
+        registryManager.onBlocksChanged(() -> chunks.retryMissing(this));
         chunks.restoreLoaded(this);
 
         getLogger().info("Foundry framework enabled");
