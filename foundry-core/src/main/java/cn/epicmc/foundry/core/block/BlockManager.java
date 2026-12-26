@@ -1,6 +1,11 @@
 package cn.epicmc.foundry.core.block;
 
 import cn.epicmc.foundry.api.block.BlockInstance;
+import cn.epicmc.foundry.api.machine.MachineDefinition;
+import cn.epicmc.foundry.api.network.FluidNetwork;
+import cn.epicmc.foundry.api.network.PipeDefinition;
+import cn.epicmc.foundry.machine.ProcessingMachine;
+import cn.epicmc.foundry.network.PipeRoutes;
 import cn.epicmc.foundry.storage.DatabaseManager;
 import cn.epicmc.foundry.storage.DatabaseManager.ChunkKey;
 import cn.epicmc.foundry.storage.DatabaseManager.Position;
@@ -33,14 +38,47 @@ public class BlockManager {
         scheduler = plugin == null ? null : new MachineScheduler(plugin, recipes, this::checkpoint);
     }
 
-    private synchronized void checkpoint(MachineRuntime machine) {
-        if (instances.get(machine.getUniqueId()) == machine) save(position(machine.getLocation()), machine);
+    private FluidTransfers transfers;
+    private Registry<cn.epicmc.foundry.api.block.BlockDefinition> networkDefinitions;
+
+    public FluidNetwork enableTransfers(Plugin plugin, Registry<cn.epicmc.foundry.api.block.BlockDefinition> definitions) {
+        if (transfers != null || !instances.isEmpty()) throw new IllegalStateException("Already started");
+        networkDefinitions = definitions;
+        var server = plugin.getServer();
+        transfers = new FluidTransfers(store, (pos, task) -> {
+            var world = Objects.requireNonNull(server.getWorld(pos.world()), "World unloaded");
+            server.getRegionScheduler().execute(plugin, world, pos.x() >> 4, pos.z() >> 4, task);
+        }, this::getBlock);
+        return transfers;
+    }
+
+    private PipeRoutes.Node prepare(Position p, BlockInstance instance) {
+        if (transfers == null) return null;
+        var def = networkDefinitions.get(instance.getDefinitionId()).orElse(null);
+        var at = new PipeRoutes.Pos(p.world(), p.x(), p.y(), p.z());
+        if (def instanceof PipeDefinition pipe) {
+            var part = Objects.requireNonNull(pipe.pipe(instance));
+            return new PipeRoutes.Node(instance.getUniqueId(), at, part.powered(false), null);
+        }
+        if (!(instance instanceof MachineRuntime)) return null;
+        var layout = def instanceof MachineDefinition machine ? machine.ports() : null;
+        if (instance instanceof ProcessingMachine processor) processor.configurePorts(layout);
+        return new PipeRoutes.Node(instance.getUniqueId(), at, null, layout == null ? null : layout.fluid());
+    }
+
+    private void checkpoint(MachineRuntime machine) {
+        if (transfers != null && getBlock(machine.getUniqueId()).orElse(null) == machine)
+            transfers.recover(machine);
+        synchronized (this) {
+            if (instances.get(machine.getUniqueId()) == machine) save(position(machine.getLocation()), machine);
+        }
     }
 
     private void detach(Position p, BlockInstance instance) {
         if (scheduler != null && instance instanceof MachineRuntime machine) {
             scheduler.remove(p.chunk(), machine);
         }
+        if (transfers != null) transfers.routes.remove(instance.getUniqueId());
         instances.remove(instance.getUniqueId());
     }
 
@@ -57,6 +95,7 @@ public class BlockManager {
         }
         if (instance instanceof MachineRuntime runtime && runtime.interval() < 1)
             throw new IllegalArgumentException("Invalid machine interval");
+        var node = prepare(p, instance);
         save(p, instance);
         BlockInstance previous = chunks.computeIfAbsent(p.chunk(), k -> new HashMap<>()).put(p, instance);
         if (previous != null) detach(p, previous);
@@ -64,6 +103,7 @@ public class BlockManager {
             scheduler.add(p.chunk(), machine);
         }
         instances.put(id, instance);
+        if (node != null) transfers.routes.add(node);
     }
 
     private void save(Position p, BlockInstance instance) {
@@ -134,7 +174,12 @@ public class BlockManager {
         return instances.size();
     }
 
-    public synchronized void clear() {
+    public void clear() {
+        if (transfers != null) transfers.close();
+        clearBlocks();
+    }
+
+    private synchronized void clearBlocks() {
         for (var key : List.copyOf(chunks.keySet())) unload(key.world(), key.x(), key.z());
         chunks.clear();
         instances.clear();

@@ -17,6 +17,7 @@ APIs directly. Folia support is experimental and needs live server testing.
 | Recipes | Dynamic registry, multi-item batches, optional fluid input and output, per-step energy cost |
 | GUI and network | Initial form, session, node and network implementations |
 
+Addons can request [pumped fluid transfers through directional ports](PIPES.md).
 Automatic pipe transport, entity support and independent platform adapters are
 still under development. The design documents describe some planned features.
 
