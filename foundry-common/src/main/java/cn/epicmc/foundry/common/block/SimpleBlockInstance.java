@@ -48,7 +48,7 @@ public class SimpleBlockInstance implements BlockInstance, NBTSerializable {
     private UUID uuid;
     private NamespacedKey definitionId;
     private Location location;
-    private BlockState state;
+    private volatile BlockState state;
 
     /**
      * Create a new block instance.

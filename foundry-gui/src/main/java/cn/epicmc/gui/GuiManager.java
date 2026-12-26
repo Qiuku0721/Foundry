@@ -41,7 +41,7 @@ public class GuiManager {
     /**
      * 注册的表单映射（表单 ID -> 表单类）
      */
-    private final Map<String, Class<? extends GuiForm>> registeredForms = new HashMap<>();
+    private final Map<String, Class<? extends GuiForm>> registeredForms = new ConcurrentHashMap<>();
 
     /**
      * 私有构造函数
@@ -167,35 +167,43 @@ public class GuiManager {
     private void cleanupTimedOutSessions() {
         long now = System.currentTimeMillis();
         long timeout = 5 * 60 * 1000L;
-        List<UUID> toRemove = new ArrayList<>();
-        for (Map.Entry<UUID, GuiSession> entry : activeSessions.entrySet()) {
-            if (now - entry.getValue().getCreatedAt() > timeout) {
-                toRemove.add(entry.getKey());
+        activeSessions.forEach((uuid, session) -> {
+            if (now - session.getCreatedAt() <= timeout) return;
+            Player player = Bukkit.getPlayer(uuid);
+            if (player == null) {
+                discard(uuid, session);
+                return;
             }
-        }
-        for (UUID uuid : toRemove) {
-            GuiSession session = activeSessions.remove(uuid);
-            if (session != null) {
-                if (session.getCurrentInventory() != null) {
-                    inventorySessionMap.remove(session.getCurrentInventory());
-                }
-                session.close();
-                Player player = Bukkit.getPlayer(uuid);
-                if (player != null) {
+            FoliaScheduler.runForPlayer(plugin, player, () -> {
+                // The player may have opened a new form while this task was queued.
+                if (discard(uuid, session)) {
+                    session.close();
                     player.sendMessage("§e[GUI] 会话已超时，已自动关闭。");
                 }
-            }
-        }
+            });
+        });
     }
 
-    /**
-     * 清理所有会话
-     */
+    private boolean discard(UUID uuid, GuiSession session) {
+        if (!activeSessions.remove(uuid, session)) return false;
+        Inventory inventory = session.getCurrentInventory();
+        if (inventory != null) inventorySessionMap.remove(inventory, session);
+        session.setActive(false);
+        return true;
+    }
+
+    /** 清理所有会话。关闭插件时不从全局线程访问其他区域的背包。 */
     public void cleanup() {
-        for (GuiSession session : activeSessions.values()) {
-            session.close();
-        }
-        activeSessions.clear();
+        activeSessions.forEach((uuid, session) -> {
+            if (!discard(uuid, session)) return;
+            Player player = Bukkit.getPlayer(uuid);
+            if (player == null) return;
+            if (Bukkit.isOwnedByCurrentRegion(player)) {
+                session.close();
+            } else if (plugin.isEnabled()) {
+                FoliaScheduler.runForPlayer(plugin, player, session::close);
+            }
+        });
         inventorySessionMap.clear();
     }
 }

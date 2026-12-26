@@ -1,6 +1,7 @@
 package cn.epicmc.foundry.core.registry;
 
 import cn.epicmc.foundry.api.registry.*;
+import cn.epicmc.foundry.api.recipe.Recipe;
 import org.bukkit.NamespacedKey;
 
 import java.util.*;
@@ -50,6 +51,10 @@ public class SimpleRegistry<T> implements MutableRegistry<T> {
     public synchronized void register(NamespacedKey key, T value) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(value, "value");
+
+        if (value instanceof Recipe recipe && !key.equals(recipe.id())) {
+            throw new IllegalArgumentException("Recipe key must match its persisted ID " + recipe.id());
+        }
 
         // Check if frozen
         if (frozen && !supportsDynamic) {

@@ -1,7 +1,6 @@
 package cn.epicmc.foundry.api.block;
 
 import org.bukkit.Location;
-import org.bukkit.entity.Player;
 
 /**
  * Factory for creating block instances.
@@ -27,11 +26,10 @@ public interface BlockFactory {
      * <ul>
      *   <li>A player places the block</li>
      *   <li>The block is placed programmatically</li>
-     *   <li>World data is loaded and the block needs to be restored</li>
      * </ul>
      * <p>
      * The created instance should be initialized with default values.
-     * State loading from the database happens separately.
+     * Database restoration uses {@link #restore} instead.
      *
      * @param definition The block definition
      * @param location The world location where the block is placed
@@ -43,4 +41,12 @@ public interface BlockFactory {
         Location location,
         PlacementContext context
     );
+
+    /**
+     * Rebuild a custom instance from its persisted base state. Implementations
+     * must preserve the UUID, location and definition. No placement event fires.
+     */
+    default BlockInstance restore(BlockDefinition definition, BlockInstance saved) {
+        return saved;
+    }
 }

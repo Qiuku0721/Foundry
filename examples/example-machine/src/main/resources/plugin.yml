@@ -1,0 +1,13 @@
+name: FoundryWasher
+version: '${version}'
+main: cn.epicmc.example.WasherPlugin
+api-version: '1.21.1'
+folia-supported: true
+depend: [Foundry]
+commands:
+  foundrywasher:
+    description: Give yourself the example ore washer
+    permission: foundry.example.washer
+permissions:
+  foundry.example.washer:
+    default: op

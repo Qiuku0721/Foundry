@@ -1,6 +1,7 @@
 package cn.epicmc.foundry.api.registry;
 
 import cn.epicmc.foundry.api.block.BlockDefinition;
+import cn.epicmc.foundry.api.recipe.Recipe;
 import cn.epicmc.foundry.api.item.ItemDefinition;
 import cn.epicmc.foundry.api.util.EnergyUnit;
 import cn.epicmc.foundry.api.util.FluidUnit;
@@ -97,6 +98,8 @@ public final class FoundryRegistries {
      */
     public static final RegistryKey<ItemDefinition> ITEMS =
         RegistryKey.of("foundry", "item", ItemDefinition.class);
+
+    public static final RegistryKey<Recipe> RECIPES = RegistryKey.of("foundry", "recipe", Recipe.class);
 
     // TODO: Add more registry keys as needed:
     // - MACHINE_DEFINITIONS

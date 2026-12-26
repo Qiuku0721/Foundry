@@ -2,7 +2,7 @@ package cn.epicmc;
 
 import cn.epicmc.foundry.api.FoundryAPI;
 import cn.epicmc.foundry.api.registry.FoundryRegistries;
-import cn.epicmc.foundry.api.registry.RegistryManager;
+import cn.epicmc.foundry.api.registry.RegistrationPhase;
 import cn.epicmc.foundry.common.unit.DependencyFinder;
 import cn.epicmc.foundry.common.unit.StandardUnitsRegistration;
 import cn.epicmc.foundry.core.annotation.AnnotationProcessor;
@@ -11,11 +11,12 @@ import cn.epicmc.foundry.core.block.BlockManager;
 import cn.epicmc.foundry.core.event.BlockEventDispatcher;
 import cn.epicmc.foundry.core.event.FoundryBlockListener;
 import cn.epicmc.foundry.core.registry.SimpleRegistryManager;
+import cn.epicmc.foundry.core.event.BlockChunkListener;
+import cn.epicmc.foundry.storage.DatabaseManager;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
-import java.util.Set;
 import java.util.logging.Logger;
 
 /**
@@ -28,10 +29,9 @@ public class Foundry extends JavaPlugin {
 
     public static Logger logger;
 
-    private RegistryManager registryManager;
+    private SimpleRegistryManager registryManager;
     private BlockManager blockManager;
-    private AnnotationScanner annotationScanner;
-    private AnnotationProcessor annotationProcessor;
+    private DatabaseManager store;
     private BlockEventDispatcher eventDispatcher;
     private FoundryBlockListener blockListener;
 
@@ -44,7 +44,7 @@ public class Foundry extends JavaPlugin {
         registryManager = new SimpleRegistryManager(this);
 
         // Create core registries during BOOTSTRAP phase
-        createCoreRegistries();
+        createCoreRegistries(registryManager);
 
         // Initialize API
         FoundryAPI.initialize(registryManager);
@@ -57,8 +57,7 @@ public class Foundry extends JavaPlugin {
      * <p>
      * This must be called during the BOOTSTRAP phase (onLoad).
      */
-    private void createCoreRegistries() {
-        SimpleRegistryManager manager = (SimpleRegistryManager) registryManager;
+    static void createCoreRegistries(SimpleRegistryManager manager) {
 
         // Create unit registries (static - cannot be modified after WORLD_LOAD)
         manager.createRegistry(FoundryRegistries.ENERGY_UNITS, false);
@@ -69,15 +68,20 @@ public class Foundry extends JavaPlugin {
         // Create block and item registries (dynamic - can be modified at runtime)
         manager.createRegistry(FoundryRegistries.BLOCKS, true);
         manager.createRegistry(FoundryRegistries.ITEMS, true);
+        manager.createRegistry(FoundryRegistries.RECIPES, true);
     }
 
     @Override
     public void onEnable() {
         printBanner();
         // Initialize managers
-        blockManager = new BlockManager();
-        annotationScanner = new AnnotationScanner(getLogger());
-        annotationProcessor = new AnnotationProcessor(registryManager, getLogger());
+        try {
+            store = new DatabaseManager(getDataFolder().toPath().resolve("blocks.db"), getLogger());
+        } catch (java.io.IOException | java.sql.SQLException e) {
+            throw new IllegalStateException("Cannot open Foundry block database", e);
+        }
+        blockManager = new BlockManager(store, this, registryManager.getRegistry(FoundryRegistries.RECIPES));
+        FoundryAPI.bindBlockLookup(blockManager::getBlock);
 
         // Initialize event system
         eventDispatcher = new BlockEventDispatcher(blockManager, getLogger());
@@ -91,11 +95,13 @@ public class Foundry extends JavaPlugin {
         // Register event listener
         getServer().getPluginManager().registerEvents(blockListener, this);
 
-        // Register built-in content
-        registerBuiltinContent();
+        registerContent(registryManager, this, DependencyFinder.getDependentPlugins(getName(), true),
+            new AnnotationScanner(getLogger()));
 
-        // Scan for annotated classes
-        scanAndRegisterAnnotations();
+        var chunks = new BlockChunkListener(store, blockManager,
+            registryManager.getRegistry(FoundryRegistries.BLOCKS), getLogger());
+        getServer().getPluginManager().registerEvents(chunks, this);
+        chunks.restoreLoaded(this);
 
         getLogger().info("Foundry framework enabled");
         getLogger().info("Registered " + blockManager.getBlockCount() + " blocks");
@@ -105,48 +111,34 @@ public class Foundry extends JavaPlugin {
     public void onDisable() {
         getLogger().info("Disabling Foundry framework...");
 
-        // Cleanup
-        if (blockManager != null) {
-            blockManager.clear();
+        if (registryManager != null && registryManager.getCurrentPhase() == RegistrationPhase.RUNTIME) {
+            registryManager.transitionTo(RegistrationPhase.SHUTDOWN);
         }
 
-        // Shutdown API
-        FoundryAPI.shutdown();
+        try (var database = store) {
+            if (blockManager != null) blockManager.clear();
+        } catch (java.sql.SQLException e) {
+            getLogger().log(java.util.logging.Level.SEVERE, "Cannot flush block database", e);
+        } finally {
+            FoundryAPI.shutdown();
+        }
 
         getLogger().info("Foundry framework disabled");
     }
 
-    /**
-     * Register built-in Foundry content (units, etc).
-     */
-    private void registerBuiltinContent() {
-        // This will be implemented when we add the standard units registration
-        getLogger().info("Registering built-in content...");
-        StandardUnitsRegistration.registerAll(registryManager);
-    }
+    static void registerContent(SimpleRegistryManager manager, Plugin host,
+                                List<Plugin> dependents, AnnotationScanner scanner) {
+        manager.transitionTo(RegistrationPhase.REGISTRY);
+        StandardUnitsRegistration.registerAll(manager);
 
-    /**
-     * Scan plugins for @Foundry annotations and register them.
-     */
-    private void scanAndRegisterAnnotations() {
-        getLogger().info("Scanning for @Foundry annotations...");
-
-        // Scan this plugin
-        Set<Class<?>> foundryClasses = annotationScanner.scanPlugin(this);
-
-        // Process annotations
-        if (!foundryClasses.isEmpty()) {
-            annotationProcessor.processClasses(foundryClasses);
+        AnnotationProcessor processor = new AnnotationProcessor(manager, host.getLogger());
+        processor.processClasses(scanner.scanPlugin(host));
+        for (Plugin dependent : dependents) {
+            processor.processClasses(scanner.scanPlugin(dependent));
         }
 
-        List<Plugin> foundryDependency = DependencyFinder.getDependentPlugins("Foundry", true);
-        if (foundryDependency.isEmpty()){
-            getLogger().warning("No Plugin will be loaded.");
-            return;
-        }
-        for (Plugin p : foundryDependency) {
-            getLogger().info(" - " + p.getName() + " (版本: " + p.getDescription().getVersion() + ")");
-        }
+        manager.transitionTo(RegistrationPhase.WORLD_LOAD);
+        manager.transitionTo(RegistrationPhase.RUNTIME);
     }
 
     /**

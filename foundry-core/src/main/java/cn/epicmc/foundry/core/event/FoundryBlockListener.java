@@ -1,13 +1,21 @@
 package cn.epicmc.foundry.core.event;
 
+import cn.epicmc.foundry.api.annotations.FoundryItem;
 import cn.epicmc.foundry.api.block.BlockDefinition;
+import cn.epicmc.foundry.api.machine.MachineDefinition;
+import cn.epicmc.foundry.machine.ProcessingMachine;
 import cn.epicmc.foundry.api.block.BlockInstance;
 import cn.epicmc.foundry.api.block.PlacementContext;
+import cn.epicmc.foundry.api.item.AbstractItem;
+import cn.epicmc.foundry.api.item.ItemDefinition;
 import cn.epicmc.foundry.api.registry.FoundryRegistries;
 import cn.epicmc.foundry.api.registry.Registry;
 import cn.epicmc.foundry.api.registry.RegistryManager;
+import cn.epicmc.foundry.common.block.SimpleBlockInstance;
 import cn.epicmc.foundry.core.block.BlockManager;
+
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
@@ -22,7 +30,9 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Iterator;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 /**
@@ -50,41 +60,93 @@ public class FoundryBlockListener implements Listener {
         this.logger = logger;
     }
 
-    /**
-     * Handle block placement events.
-     */
-    @EventHandler(priority = EventPriority.NORMAL)
+    private record Placement(BlockDefinition definition, BlockInstance instance) {}
+    private final Map<BlockPlaceEvent, Placement> pending = new ConcurrentHashMap<>();
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        // Check if this is a Foundry block
-        Optional<BlockInstance> instanceOpt = blockManager.getBlock(event.getBlock().getLocation());
+        if (!event.canBuild()) return;
+        NamespacedKey id = AbstractItem.getFoundryId(event.getItemInHand());
+        if (id == null) return;
 
-        if (instanceOpt.isPresent()) {
-            BlockInstance instance = instanceOpt.get();
-
-            // Get block definition from registry
-            Registry<BlockDefinition> registry =
-                registryManager.getRegistry(FoundryRegistries.BLOCKS);
-
-            Optional<BlockDefinition> definitionOpt = registry.get(instance.getDefinitionId());
-
-            if (definitionOpt.isPresent()) {
-                BlockDefinition definition = definitionOpt.get();
-
-                // Create placement context
-                PlacementContext context = createPlacementContext(event);
-
-                // Dispatch event
-                eventDispatcher.dispatchPlace(definition, context);
-
-                logger.fine("Placed Foundry block: " + instance.getDefinitionId());
+        try {
+            ItemDefinition item = registryManager.getRegistry(FoundryRegistries.ITEMS).get(id)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown item " + id));
+            NamespacedKey target = item.getBlockDefinition();
+            if (target == null) {
+                FoundryItem annotation = item.getClass().getAnnotation(FoundryItem.class);
+                if (annotation != null && !annotation.placesBlock().isBlank()) {
+                    target = NamespacedKey.fromString(annotation.placesBlock());
+                }
             }
+            if (target == null) {
+                event.setCancelled(true);
+                return;
+            }
+            BlockDefinition definition = registryManager.getRegistry(FoundryRegistries.BLOCKS)
+                .get(target).orElseThrow();
+            Location at = event.getBlockPlaced().getLocation();
+            if (item.getBaseMaterial() != event.getItemInHand().getType()
+                    || definition.getBaseMaterial() != event.getBlockPlaced().getType()) {
+                throw new IllegalArgumentException("Unexpected material");
+            }
+            BlockInstance instance;
+            if (definition instanceof MachineDefinition machine) {
+                instance = new ProcessingMachine(java.util.UUID.randomUUID(), target, at, machine.machineSpec());
+            } else {
+                var factory = definition.getFactory();
+                instance = factory == null ? new SimpleBlockInstance(target, at)
+                    : factory.create(definition, at.clone(), createPlacementContext(event));
+            }
+            if (instance.getUniqueId() == null || !target.equals(instance.getDefinitionId())
+                    || instance.getState() == null
+                    || !BlockManager.position(at).equals(BlockManager.position(instance.getLocation()))
+                    || blockManager.getBlock(instance.getUniqueId()).isPresent()) {
+                throw new IllegalArgumentException("Invalid factory result");
+            }
+            pending.put(event, new Placement(definition, instance));
+        } catch (RuntimeException e) {
+            event.setCancelled(true);
+            logger.log(java.util.logging.Level.WARNING, "Cannot place " + id, e);
         }
+    }
+
+    // Always remove the prepared instance, including when a later handler cancels.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void finishPlacement(BlockPlaceEvent event) {
+        Placement placement = pending.remove(event);
+        if (event.isCancelled() || !event.canBuild()) return;
+        if (placement == null) {
+            forget(event.getBlockPlaced());
+            return;
+        }
+        blockManager.registerBlock(placement.instance());
+        eventDispatcher.dispatchPlace(placement.definition(), createPlacementContext(event));
+    }
+
+    private void forget(Block block) {
+        blockManager.removeAt(block.getLocation());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void finishBreak(BlockBreakEvent event) {
+        forget(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void finishExplosion(BlockExplodeEvent event) {
+        event.blockList().forEach(this::forget);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void finishExplosion(EntityExplodeEvent event) {
+        event.blockList().forEach(this::forget);
     }
 
     /**
      * Handle block break events.
      */
-    @EventHandler(priority = EventPriority.NORMAL)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         Location location = event.getBlock().getLocation();
         Optional<BlockInstance> instanceOpt = blockManager.getBlock(location);
@@ -107,10 +169,6 @@ public class FoundryBlockListener implements Listener {
                 if (cancel) {
                     event.setCancelled(true);
                     logger.fine("Cancelled break of Foundry block: " + instance.getDefinitionId());
-                } else {
-                    // Unregister block
-                    blockManager.unregisterBlock(instance);
-                    logger.fine("Broke Foundry block: " + instance.getDefinitionId());
                 }
             }
         }
@@ -119,7 +177,7 @@ public class FoundryBlockListener implements Listener {
     /**
      * Handle player interaction events.
      */
-    @EventHandler(priority = EventPriority.NORMAL)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
         Block block = event.getClickedBlock();
         if (block == null) {
@@ -159,7 +217,7 @@ public class FoundryBlockListener implements Listener {
     /**
      * Handle block explosion events.
      */
-    @EventHandler(priority = EventPriority.NORMAL)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
         handleExplosion(event.blockList().iterator(), event.getYield());
     }
@@ -167,7 +225,7 @@ public class FoundryBlockListener implements Listener {
     /**
      * Handle entity explosion events.
      */
-    @EventHandler(priority = EventPriority.NORMAL)
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
         handleExplosion(event.blockList().iterator(), event.getYield());
     }
@@ -198,11 +256,6 @@ public class FoundryBlockListener implements Listener {
                         blocks.remove();
                         logger.fine("Protected Foundry block from explosion: " +
                                   instance.getDefinitionId());
-                    } else {
-                        // Unregister block
-                        blockManager.unregisterBlock(instance);
-                        logger.fine("Foundry block destroyed by explosion: " +
-                                  instance.getDefinitionId());
                     }
                 }
             }
@@ -228,7 +281,7 @@ public class FoundryBlockListener implements Listener {
              */
             @Override
             public BlockFace getClickedFace() {
-                return event.getBlockReplacedState().getBlock().getFace(event.getBlock());
+                return event.getBlockAgainst().getFace(event.getBlockPlaced());
             }
 
             /**
@@ -241,7 +294,7 @@ public class FoundryBlockListener implements Listener {
              */
             @Override
             public BlockFace getPlacementFace() {
-                return event.getBlockPlaced().getFace(event.getBlock());
+                return event.getBlockPlaced().getFace(event.getBlockAgainst());
             }
 
             /**

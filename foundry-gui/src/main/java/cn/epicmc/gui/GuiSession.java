@@ -36,7 +36,7 @@ public class GuiSession {
     /**
      * 当前打开的 Inventory
      */
-    private Inventory currentInventory;
+    private volatile Inventory currentInventory;
 
     /**
      * 表单结果
@@ -56,7 +56,7 @@ public class GuiSession {
     /**
      * 会话是否活跃
      */
-    private boolean active = true;
+    private volatile boolean active = true;
 
     /**
      * 构造函数

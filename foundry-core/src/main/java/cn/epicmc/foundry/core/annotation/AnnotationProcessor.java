@@ -4,8 +4,6 @@ import cn.epicmc.foundry.api.annotations.*;
 import cn.epicmc.foundry.api.block.BlockDefinition;
 import cn.epicmc.foundry.api.item.ItemDefinition;
 import cn.epicmc.foundry.api.registry.FoundryRegistries;
-import cn.epicmc.foundry.api.registry.MutableRegistry;
-import cn.epicmc.foundry.api.registry.RegistryKey;
 import cn.epicmc.foundry.api.registry.RegistryManager;
 import org.bukkit.NamespacedKey;
 
@@ -50,7 +48,7 @@ public class AnnotationProcessor {
             }
         }
 
-        logger.info("Registered " + registered + " items from annotations");
+        logger.info("Registered " + registered + " definitions from annotations");
     }
 
     /**
@@ -69,9 +67,9 @@ public class AnnotationProcessor {
 
         // Determine what type of content this is
         if (clazz.isAnnotationPresent(FoundryBlock.class)) {
-            return processBlock(clazz, id, foundry);
+            return processBlock(clazz, id);
         } else if (clazz.isAnnotationPresent(FoundryItem.class)) {
-            return processItem(clazz, id, foundry);
+            return processItem(clazz, id);
         } else {
             logger.warning("@Foundry class " + clazz.getName() +
                          " has no @FoundryBlock or @FoundryItem annotation");
@@ -82,7 +80,7 @@ public class AnnotationProcessor {
     /**
      * Process a block definition.
      */
-    private boolean processBlock(Class<?> clazz, NamespacedKey id, Foundry foundry)
+    private boolean processBlock(Class<?> clazz, NamespacedKey id)
         throws Exception {
 
         // Verify it implements BlockDefinition
@@ -98,13 +96,7 @@ public class AnnotationProcessor {
             return false;
         }
 
-        // Get registry
-        // TODO: Add BLOCKS registry key to FoundryRegistries
-        // MutableRegistry<BlockDefinition> registry =
-        //     registryManager.getMutableRegistry(FoundryRegistries.BLOCKS);
-
-        // Register
-        // registry.register(id, block);
+        registryManager.getMutableRegistry(FoundryRegistries.BLOCKS).register(id, block);
 
         logger.info("Registered block: " + id);
         return true;
@@ -113,7 +105,7 @@ public class AnnotationProcessor {
     /**
      * Process an item definition.
      */
-    private boolean processItem(Class<?> clazz, NamespacedKey id, Foundry foundry)
+    private boolean processItem(Class<?> clazz, NamespacedKey id)
         throws Exception {
 
         // Verify it implements ItemDefinition
@@ -129,13 +121,7 @@ public class AnnotationProcessor {
             return false;
         }
 
-        // Get registry
-        // TODO: Add ITEMS registry key to FoundryRegistries
-        // MutableRegistry<ItemDefinition> registry =
-        //     registryManager.getMutableRegistry(FoundryRegistries.ITEMS);
-
-        // Register
-        // registry.register(id, item);
+        registryManager.getMutableRegistry(FoundryRegistries.ITEMS).register(id, item);
 
         logger.info("Registered item: " + id);
         return true;

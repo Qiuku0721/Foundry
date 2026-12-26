@@ -1,0 +1,89 @@
+package cn.epicmc.foundry.core.block;
+
+import cn.epicmc.foundry.api.block.BlockState;
+import cn.epicmc.foundry.api.recipe.Recipe;
+import cn.epicmc.foundry.api.registry.Registry;
+import cn.epicmc.foundry.machine.ProcessingMachine;
+import cn.epicmc.foundry.storage.DatabaseManager.ChunkKey;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.NamespacedKey;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+
+/** One regional task per loaded chunk and interval. Membership changes under the block manager lock. */
+final class MachineScheduler {
+    private record Group(ChunkKey chunk, int interval) {}
+    private static final class Batch {
+        final Set<ProcessingMachine> machines = ConcurrentHashMap.newKeySet();
+        ScheduledTask task;
+    }
+
+    private final Map<Group, Batch> batches = new HashMap<>();
+    private final Plugin plugin;
+    private final Registry<Recipe> recipes;
+    private final Consumer<ProcessingMachine> checkpoint;
+    private record Index(int size, Map<NamespacedKey, List<Recipe>> byMachine) {}
+    private volatile Index index = new Index(0, Map.of());
+
+    // Foundry registries are append-only. Rebuild only when an addon adds recipes.
+    private Index index() {
+        Index current = index;
+        if (current.size() == recipes.size()) return current;
+        synchronized (this) {
+            int size = recipes.size();
+            if (index.size() != size) {
+                Map<NamespacedKey, List<Recipe>> grouped = new HashMap<>();
+                for (Recipe recipe : recipes.values()) {
+                    grouped.computeIfAbsent(recipe.machine(), ignored -> new ArrayList<>()).add(recipe);
+                }
+                index = new Index(size, grouped);
+            }
+            return index;
+        }
+    }
+
+    MachineScheduler(Plugin plugin, Registry<Recipe> recipes, Consumer<ProcessingMachine> checkpoint) {
+        this.plugin = plugin;
+        this.recipes = recipes;
+        this.checkpoint = checkpoint;
+    }
+
+    void add(ChunkKey chunk, ProcessingMachine machine) {
+        var group = new Group(chunk, machine.interval());
+        var batch = batches.computeIfAbsent(group, key -> {
+            var created = new Batch();
+            created.task = plugin.getServer().getRegionScheduler().runAtFixedRate(plugin,
+                machine.getLocation(), ignored -> run(created), key.interval(), key.interval());
+            return created;
+        });
+        batch.machines.add(machine);
+    }
+
+    void remove(ChunkKey chunk, ProcessingMachine machine) {
+        var key = new Group(chunk, machine.interval());
+        var batch = batches.get(key);
+        if (batch == null) return;
+        batch.machines.remove(machine);
+        if (batch.machines.isEmpty()) {
+            batches.remove(key);
+            batch.task.cancel();
+        }
+    }
+
+    private void run(Batch batch) {
+        var byMachine = index().byMachine();
+        for (var machine : batch.machines) {
+            try {
+                machine.tick(byMachine.getOrDefault(machine.getDefinitionId(), List.of()));
+                checkpoint.accept(machine);
+            } catch (RuntimeException e) {
+                machine.setState(BlockState.ERROR);
+                plugin.getLogger().log(Level.SEVERE, "Machine tick failed " + machine.getUniqueId(), e);
+            }
+        }
+    }
+}
