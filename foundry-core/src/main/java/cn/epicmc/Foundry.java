@@ -1,6 +1,7 @@
 package cn.epicmc;
 
 import cn.epicmc.foundry.api.FoundryAPI;
+import cn.epicmc.gui.GuiManager;
 import cn.epicmc.foundry.api.registry.FoundryRegistries;
 import cn.epicmc.foundry.api.registry.RegistrationPhase;
 import cn.epicmc.foundry.common.unit.DependencyFinder;
@@ -95,6 +96,8 @@ public class Foundry extends JavaPlugin {
         FoundryAPI.bindMechanicalLookup(blockManager::mechanicalPort);
         getServer().getGlobalRegionScheduler().runAtFixedRate(this, task -> blockManager.advanceMechanics(), 1, 1);
 
+        GuiManager.initialize(this);
+
         // Initialize event system
         eventDispatcher = new BlockEventDispatcher(blockManager, getLogger());
         blockListener = new FoundryBlockListener(
@@ -127,6 +130,8 @@ public class Foundry extends JavaPlugin {
         if (registryManager != null && registryManager.getCurrentPhase() == RegistrationPhase.RUNTIME) {
             registryManager.transitionTo(RegistrationPhase.SHUTDOWN);
         }
+
+        if (GuiManager.getInstance() != null) GuiManager.getInstance().cleanup();
 
         try (var database = store) {
             if (blockManager != null) blockManager.clear();
