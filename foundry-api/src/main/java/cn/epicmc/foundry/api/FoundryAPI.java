@@ -8,6 +8,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.Optional;
 import java.util.function.Function;
 import org.bukkit.Location;
+import org.bukkit.Bukkit;
+import cn.epicmc.foundry.api.capability.Direction;
+import cn.epicmc.foundry.api.registry.FoundryRegistries;
+import cn.epicmc.foundry.api.structure.StructurePattern;
+import cn.epicmc.foundry.api.structure.StructurePattern.*;
 import cn.epicmc.foundry.api.block.BlockInstance;
 import cn.epicmc.foundry.api.machine.Machine;
 import cn.epicmc.foundry.api.network.FluidNetwork;
@@ -86,6 +91,47 @@ public final class FoundryAPI {
         var current = network;
         if (current == null) throw new IllegalStateException("Fluid network is offline");
         return current;
+    }
+
+    /**
+     * Check on the anchor region, without loading chunks or scheduling other regions.
+     * NOT_OWNED without a cell means the anchor itself is outside this region.
+     * The result describes this call only. Recheck before using the structure.
+     */
+    public static Result checkStructure(Location anchor, Direction facing, StructurePattern pattern) {
+        var world = java.util.Objects.requireNonNull(anchor.getWorld(), "Missing anchor world");
+        anchor.checkFinite();
+        int x = anchor.getBlockX(), y = anchor.getBlockY(), z = anchor.getBlockZ();
+        if (!Bukkit.isOwnedByCurrentRegion(world, x >> 4, z >> 4))
+            return new Result(Status.NOT_OWNED, Optional.empty(), Optional.empty());
+        if (!world.isChunkLoaded(x >> 4, z >> 4))
+            return new Result(Status.UNLOADED, Optional.empty(), Optional.empty());
+
+        var definitions = getRegistryManager().getRegistry(FoundryRegistries.BLOCKS);
+        return pattern.evaluate(facing, offset -> {
+            int bx, by, bz;
+            try {
+                bx = Math.addExact(x, offset.x());
+                by = Math.addExact(y, offset.y());
+                bz = Math.addExact(z, offset.z());
+            } catch (ArithmeticException overflow) {
+                return new Unavailable(Status.OUT_OF_BOUNDS);
+            }
+            if (by < world.getMinHeight() || by >= world.getMaxHeight())
+                return new Unavailable(Status.OUT_OF_BOUNDS);
+            if (!Bukkit.isOwnedByCurrentRegion(world, bx >> 4, bz >> 4))
+                return new Unavailable(Status.NOT_OWNED);
+            if (!world.isChunkLoaded(bx >> 4, bz >> 4))
+                return new Unavailable(Status.UNLOADED);
+
+            var material = world.getBlockAt(bx, by, bz).getType();
+            var instance = lookup.apply(new Location(world, bx, by, bz));
+            var id = instance.map(BlockInstance::getDefinitionId);
+            if (instance.isPresent() && (!instance.get().isValid()
+                    || id.flatMap(definitions::get).filter(def -> def.getBaseMaterial() == material).isEmpty()))
+                return new Unavailable(Status.STALE_INSTANCE);
+            return new Sample(material, id);
+        });
     }
 
     private FoundryAPI() {
