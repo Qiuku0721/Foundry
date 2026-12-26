@@ -15,6 +15,7 @@ APIs directly. Folia support is experimental and needs live server testing.
 | Energy and fluids | Bounded EU storage, single-fluid tanks, [mixtures and shared solid/fluid volume](FLUIDS.md) |
 | Machines | Region-local scheduling by chunk and interval, item and tank buffers, persisted progress |
 | Recipes | Dynamic registry, multi-item batches, optional fluid input and output, per-step energy cost |
+| [Thermal API](THERMAL.md) | Opt-in heat buffers, registered fuels, processing thresholds and region-local water cooling |
 | GUI and network | Initial form, session, node and network implementations |
 
 Automatic pipe transport, entity support and independent platform adapters are
