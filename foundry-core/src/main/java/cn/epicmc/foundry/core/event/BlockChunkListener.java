@@ -2,7 +2,7 @@ package cn.epicmc.foundry.core.event;
 
 import cn.epicmc.foundry.api.block.BlockDefinition;
 import cn.epicmc.foundry.api.machine.MachineDefinition;
-import cn.epicmc.foundry.machine.ProcessingMachine;
+import cn.epicmc.foundry.machine.ThermalProcessor;
 import cn.epicmc.foundry.api.block.BlockState;
 import cn.epicmc.foundry.api.registry.Registry;
 import cn.epicmc.foundry.common.block.SimpleBlockInstance;
@@ -74,7 +74,7 @@ public final class BlockChunkListener implements Listener {
                 cn.epicmc.foundry.api.block.BlockInstance restored;
                 if (definition instanceof MachineDefinition machine) {
                     var processor = machine.createMachine(row.id(), at.clone(),
-                        () -> new ProcessingMachine(row.id(), key, at, machine.machineSpec()));
+                        () -> ThermalProcessor.create(row.id(), key, at, machine));
                     if (!row.payload().isEmpty()) processor.loadSnapshot(row.payload());
                     else processor.setState(saved.getState());
                     restored = processor;

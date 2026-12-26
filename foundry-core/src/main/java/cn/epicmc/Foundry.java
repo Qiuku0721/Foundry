@@ -65,6 +65,10 @@ public class Foundry extends JavaPlugin {
         manager.createRegistry(FoundryRegistries.TEMPERATURE_UNITS, false);
         manager.createRegistry(FoundryRegistries.PRESSURE_UNITS, false);
 
+        // Addons can register heat units and fuels when they enable.
+        manager.createRegistry(FoundryRegistries.HEAT_UNITS, true);
+        manager.createRegistry(FoundryRegistries.FUELS, true);
+
         // Create block and item registries (dynamic - can be modified at runtime)
         manager.createRegistry(FoundryRegistries.BLOCKS, true);
         manager.createRegistry(FoundryRegistries.ITEMS, true);

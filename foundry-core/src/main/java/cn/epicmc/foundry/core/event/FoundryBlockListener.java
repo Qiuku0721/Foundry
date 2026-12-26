@@ -3,7 +3,7 @@ package cn.epicmc.foundry.core.event;
 import cn.epicmc.foundry.api.annotations.FoundryItem;
 import cn.epicmc.foundry.api.block.BlockDefinition;
 import cn.epicmc.foundry.api.machine.MachineDefinition;
-import cn.epicmc.foundry.machine.ProcessingMachine;
+import cn.epicmc.foundry.machine.ThermalProcessor;
 import cn.epicmc.foundry.api.block.BlockInstance;
 import cn.epicmc.foundry.api.block.PlacementContext;
 import cn.epicmc.foundry.api.item.AbstractItem;
@@ -95,7 +95,7 @@ public class FoundryBlockListener implements Listener {
                 var uuid = java.util.UUID.randomUUID();
                 var key = target;
                 var runtime = machine.createMachine(uuid, at.clone(),
-                    () -> new ProcessingMachine(uuid, key, at, machine.machineSpec()));
+                    () -> ThermalProcessor.create(uuid, key, at, machine));
                 if (!uuid.equals(runtime.getUniqueId()) || runtime.interval() < 1)
                     throw new IllegalArgumentException("Invalid machine identity or interval");
                 instance = runtime;
