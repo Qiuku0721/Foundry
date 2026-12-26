@@ -28,6 +28,9 @@ public interface Machine extends BlockInstance, CapabilityProvider, Capability {
         return key.plain() ? withdrawInput(key.carrier(), amount, simulate) : 0;
     }
 
+    /** Empty for machines with independent buffers. */
+    default Optional<VolumeUsage> volumeUsage() { return Optional.empty(); }
+
     EnergyHandler energy();
     FluidHandler fluids();
     Map<Material, Integer> inputs();

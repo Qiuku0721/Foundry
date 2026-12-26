@@ -1,5 +1,6 @@
 package cn.epicmc.foundry.api;
 
+import cn.epicmc.foundry.api.mechanical.MechanicalPort;
 import cn.epicmc.foundry.api.registry.RegistryManager;
 import com.google.common.annotations.Beta;
 
@@ -9,6 +10,7 @@ import java.util.function.Function;
 import org.bukkit.Location;
 import cn.epicmc.foundry.api.block.BlockInstance;
 import cn.epicmc.foundry.api.machine.Machine;
+import cn.epicmc.foundry.api.network.FluidNetwork;
 
 /**
  * Main API entry point for the Foundry framework.
@@ -47,6 +49,18 @@ public final class FoundryAPI {
     private static final AtomicReference<RegistryManager> registryManager =
         new AtomicReference<>();
 
+    private static volatile Function<Location, Optional<MechanicalPort>> mechanical = at -> Optional.empty();
+
+    /** Internal runtime binding. */
+    public static void bindMechanicalLookup(Function<Location, Optional<MechanicalPort>> provider) {
+        mechanical = provider;
+    }
+
+    /** Resolve on the owning region. Reacquire after unload or replacement. */
+    public static Optional<MechanicalPort> getMechanicalPort(Location at) {
+        return mechanical.apply(at);
+    }
+
     private static volatile Function<Location, Optional<BlockInstance>> lookup = at -> Optional.empty();
 
     /** Internal runtime binding. */
@@ -55,8 +69,23 @@ public final class FoundryAPI {
     }
 
     /** Query a loaded machine on the location's owning region thread. */
+    /** Resolve the placed instance on its region, including passive pipes and pumps. */
+    public static Optional<java.util.UUID> getBlockId(Location at) {
+        return lookup.apply(at).map(BlockInstance::getUniqueId);
+    }
+
     public static Optional<Machine> getMachine(Location at) {
         return lookup.apply(at).filter(Machine.class::isInstance).map(Machine.class::cast);
+    }
+
+    private static volatile FluidNetwork network;
+
+    public static void bindFluidNetwork(FluidNetwork service) { network = service; }
+
+    public static FluidNetwork fluidNetwork() {
+        var current = network;
+        if (current == null) throw new IllegalStateException("Fluid network is offline");
+        return current;
     }
 
     private FoundryAPI() {
@@ -119,7 +148,9 @@ public final class FoundryAPI {
      * clear the registry manager reference.
      */
     public static void shutdown() {
+        mechanical = at -> Optional.empty();
         lookup = at -> Optional.empty();
+        network = null;
         registryManager.set(null);
     }
 
