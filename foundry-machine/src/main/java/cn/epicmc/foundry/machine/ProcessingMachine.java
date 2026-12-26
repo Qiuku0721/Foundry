@@ -53,10 +53,36 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
             Objects.checkIndex(tank, 2);
             return spec.tankCapacity();
         }
-        public long fill(FluidStack fluid, boolean simulate) { return feed.fill(fluid, simulate); }
+        public long fill(FluidStack fluid, boolean simulate) {
+            if (spec.sharedVolume() == null) return feed.fill(fluid, simulate);
+            long limit = Math.min(fluid.getAmount(), sharedUsage().available());
+            return limit == 0 ? 0 : feed.fill(fluid.withAmount(limit), simulate);
+        }
         public FluidStack drain(long amount, boolean simulate) { return product.drain(amount, simulate); }
         public FluidStack drain(FluidStack fluid, boolean simulate) { return product.drain(fluid, simulate); }
     };
+
+    public Optional<VolumeUsage> volumeUsage() {
+        return spec.sharedVolume() == null ? Optional.empty() : Optional.of(sharedUsage());
+    }
+
+    private VolumeUsage sharedUsage() {
+        var budget = spec.sharedVolume();
+        long free = budget.remaining(feed.getFluidInTank(0).getAmount(), product.getFluidInTank(0).getAmount(),
+            inputs, outputs);
+        long extra = reserved == null ? 0 : budget.expansion(reserved);
+        // A rolled but unpaid result may be waiting for the output buffer to be emptied.
+        return new VolumeUsage(budget.capacity(), budget.capacity() - free,
+            extra < 0 ? free : Math.min(free, extra));
+    }
+
+    private boolean fitsAfterConversion(Batch batch) {
+        var budget = spec.sharedVolume();
+        if (budget == null) return true;
+        long extra = budget.expansion(batch);
+        return extra >= 0 && extra <= budget.remaining(feed.getFluidInTank(0).getAmount(),
+            product.getFluidInTank(0).getAmount(), inputs, outputs);
+    }
 
     public EnergyHandler energy() { return energy; }
     public FluidHandler fluids() { return fluids; }
@@ -96,6 +122,8 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         Objects.requireNonNull(type);
         if (amount < 0) throw new IllegalArgumentException("Invalid item");
         int accepted = (int) Math.min(amount, spec.itemCapacity() - count(inputs));
+        if (spec.sharedVolume() != null)
+            accepted = (int) Math.min(accepted, sharedUsage().available() / spec.sharedVolume().volumeOf(type));
         if (!simulate && accepted > 0) inputs.merge(type, accepted, Integer::sum);
         return accepted;
     }
@@ -192,7 +220,8 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         // Pin a rolled result even when the output buffer is temporarily full.
         // A player can still withdraw uncharged inputs before the first step.
         if (recipe.resolver() != null && (count(batch.outputs()) > spec.itemCapacity()
-                || batch.fluidOutput().getAmount() > spec.tankCapacity())) {
+                || batch.fluidOutput().getAmount() > spec.tankCapacity()
+                || (spec.sharedVolume() != null && spec.sharedVolume().expansion(batch) < 0))) {
             setState(BlockState.ERROR);
             return;
         }
@@ -201,6 +230,7 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         if (recipe.resolver() != null || reserved != null) reserve(recipe, batch);
         if (!batch.available(inputs, fluid)
             || count(outputs) + count(batch.outputs()) > spec.itemCapacity()
+            || !fitsAfterConversion(batch)
             || product.fill(batch.fluidOutput(), true) != batch.fluidOutput().getAmount()
             || energy.getStored() < (reservedSteps == 0 ? recipe.energyPerStep() : reservedCost)) {
             setState(BlockState.PAUSED);
@@ -243,6 +273,14 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
                 || saved.product().getAmount() > spec.tankCapacity()
                 || count(saved.inputs()) > spec.itemCapacity() || count(saved.outputs()) > spec.itemCapacity()) {
             throw new IllegalArgumentException("Machine capacity smaller than saved contents");
+        }
+        var budget = spec.sharedVolume();
+        if (budget != null) {
+            long free = budget.remaining(saved.feed().getAmount(), saved.product().getAmount(),
+                saved.inputs(), saved.outputs());
+            long extra = saved.reserved() == null ? 0 : budget.expansion(saved.reserved());
+            if (free < 0 || (saved.progress() > 0 && (extra < 0 || extra > free)))
+                throw new IllegalArgumentException("Shared volume too small for saved contents or active batch");
         }
         previous = null;
         energy.extract(Long.MAX_VALUE, false);

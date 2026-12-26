@@ -8,11 +8,11 @@ APIs directly. Folia support is experimental and needs live server testing.
 
 | Area | Current implementation |
 | --- | --- |
-| Registries | Static unit registries, dynamic item and block registries, lifecycle and annotation scanning |
+| Registries | Static unit registries, dynamic item, block and fluid registries, lifecycle and annotation scanning |
 | Custom blocks | Item ID lookup, placement factories, interaction hooks, break and explosion handling |
 | Storage | SQLite snapshots of block identity, world coordinates, definition and operational state |
 | API and utilities | Capability contracts, standard units, capacity helpers, immutable fluid stacks |
-| Energy and fluids | Bounded EU storage, single-fluid tanks in mB, simulated and partial transfers |
+| Energy and fluids | Bounded EU storage, single-fluid tanks, [mixtures and shared solid/fluid volume](FLUIDS.md) |
 | Machines | Region-local scheduling by chunk and interval, item and tank buffers, persisted progress |
 | Recipes | Dynamic registry, multi-item batches, optional fluid input and output, per-step energy cost |
 | GUI and network | Initial form, session, node and network implementations |

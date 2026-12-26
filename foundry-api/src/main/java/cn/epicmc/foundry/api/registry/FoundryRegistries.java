@@ -1,6 +1,7 @@
 package cn.epicmc.foundry.api.registry;
 
 import cn.epicmc.foundry.api.block.BlockDefinition;
+import cn.epicmc.foundry.api.fluid.FluidDefinition;
 import cn.epicmc.foundry.api.recipe.Recipe;
 import cn.epicmc.foundry.api.item.ItemDefinition;
 import cn.epicmc.foundry.api.util.EnergyUnit;
@@ -101,9 +102,12 @@ public final class FoundryRegistries {
 
     public static final RegistryKey<Recipe> RECIPES = RegistryKey.of("foundry", "recipe", Recipe.class);
 
+    /** Dynamic fluid metadata. The registry key is the fluid's persistent identity. */
+    public static final RegistryKey<FluidDefinition> FLUIDS =
+        RegistryKey.of("foundry", "fluid", FluidDefinition.class);
+
     // TODO: Add more registry keys as needed:
     // - MACHINE_DEFINITIONS
-    // - FLUID_TYPES
     // - RECIPE_TYPES
     // - CAPABILITY_TYPES
     // - NETWORK_TYPES
