@@ -174,7 +174,7 @@ class MachineRuntimeTest {
         Path path = dir.resolve("machines.db");
         var at = new Location(world, 1, 60, 1);
         try (var db = new DatabaseManager(path, log)) {
-            var blocks = new BlockManager(db, plugin, registry.getRegistry(RECIPES));
+            var blocks = new BlockManager(db, plugin, registry.getRegistry(RECIPES), registry.getRegistry(BLOCKS));
             var machine = new ProcessingMachine(UUID.randomUUID(), press.getId(), at, press.machineSpec());
             machine.energy().insert(10, false);
             machine.insert(IRON_INGOT, 1, false);
@@ -184,11 +184,33 @@ class MachineRuntimeTest {
             assertEquals(1, tasks.size());
             tasks.getFirst().run();
             assertEquals(1, machine.progress());
+            // Replace without changing the count. Both machines share the same scheduler index.
+            var replacement = new Recipe(recipe.id(), press.getId(), Map.of(IRON_INGOT, 1),
+                FluidStack.EMPTY, Map.of(GOLD_NUGGET, 2), FluidStack.EMPTY, 1, 1);
+            registry.reload("test", update -> update.set(RECIPES, Map.of(recipe.id(), replacement)));
+            var second = (Machine) blocks.getBlock(new Location(world, 3, 60, 1)).orElseThrow();
+            second.energy().insert(1, false);
+            second.insert(IRON_INGOT, 1, false);
+            machine.setEnabled(false);
+            tasks.getFirst().run();
+            assertEquals(2, second.extract(GOLD_NUGGET, 2, false));
+            machine.setEnabled(true);
+            registry.reload("test", update -> {
+                update.set(RECIPES, Map.of());
+                update.set(BLOCKS, Map.of());
+            });
+            tasks.getFirst().run();
+            assertEquals(1, machine.progress());
+            assertEquals(7, machine.energy().getStored());
+            registry.reload("test", update -> {
+                update.set(BLOCKS, Map.of(press.getId(), press));
+                update.set(RECIPES, Map.of(recipe.id(), replacement));
+            });
             blocks.unload(uid, 0, 0);
             assertTrue(tasks.isEmpty());
         }
         try (var db = new DatabaseManager(path, log)) {
-            var blocks = new BlockManager(db, plugin, registry.getRegistry(RECIPES));
+            var blocks = new BlockManager(db, plugin, registry.getRegistry(RECIPES), registry.getRegistry(BLOCKS));
             new BlockChunkListener(db, blocks, registry.getRegistry(BLOCKS), log).restore(world, 0, 0);
             Machine machine = (Machine) blocks.getBlock(at).orElseThrow();
             assertInstanceOf(RestoredPress.class, machine);

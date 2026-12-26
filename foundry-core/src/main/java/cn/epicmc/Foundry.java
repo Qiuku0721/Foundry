@@ -65,10 +65,15 @@ public class Foundry extends JavaPlugin {
         manager.createRegistry(FoundryRegistries.TEMPERATURE_UNITS, false);
         manager.createRegistry(FoundryRegistries.PRESSURE_UNITS, false);
 
+        // Addons can register heat units and fuels when they enable.
+        manager.createRegistry(FoundryRegistries.HEAT_UNITS, true);
+        manager.createRegistry(FoundryRegistries.FUELS, true);
+
         // Create block and item registries (dynamic - can be modified at runtime)
         manager.createRegistry(FoundryRegistries.BLOCKS, true);
         manager.createRegistry(FoundryRegistries.ITEMS, true);
         manager.createRegistry(FoundryRegistries.RECIPES, true);
+        manager.createRegistry(FoundryRegistries.FLUIDS, true);
     }
 
     @Override
@@ -80,8 +85,11 @@ public class Foundry extends JavaPlugin {
         } catch (java.io.IOException | java.sql.SQLException e) {
             throw new IllegalStateException("Cannot open Foundry block database", e);
         }
-        blockManager = new BlockManager(store, this, registryManager.getRegistry(FoundryRegistries.RECIPES));
+        blockManager = new BlockManager(store, this, registryManager.getRegistry(FoundryRegistries.RECIPES),
+            registryManager.getRegistry(FoundryRegistries.BLOCKS));
         FoundryAPI.bindBlockLookup(blockManager::getBlock);
+        FoundryAPI.bindFluidNetwork(blockManager.enableTransfers(this,
+            registryManager.getRegistry(FoundryRegistries.BLOCKS)));
 
         blockManager.enableMechanics(registryManager.getRegistry(FoundryRegistries.BLOCKS));
         FoundryAPI.bindMechanicalLookup(blockManager::mechanicalPort);
@@ -105,6 +113,7 @@ public class Foundry extends JavaPlugin {
         var chunks = new BlockChunkListener(store, blockManager,
             registryManager.getRegistry(FoundryRegistries.BLOCKS), getLogger());
         getServer().getPluginManager().registerEvents(chunks, this);
+        registryManager.onBlocksChanged(() -> chunks.retryMissing(this));
         chunks.restoreLoaded(this);
 
         getLogger().info("Foundry framework enabled");

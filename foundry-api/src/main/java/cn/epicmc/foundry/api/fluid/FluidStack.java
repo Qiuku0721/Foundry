@@ -1,5 +1,6 @@
 package cn.epicmc.foundry.api.fluid;
 
+import cn.epicmc.foundry.api.registry.Registry;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 
@@ -25,6 +26,13 @@ public final class FluidStack {
             throw new IllegalArgumentException("Fluid amount cannot be negative");
         }
         return amount == 0 || type == Material.AIR ? EMPTY : new FluidStack(type, null, amount);
+    }
+
+    /** Resolve a registered type without a second copy of the ID in its definition. */
+    public static FluidStack registered(Registry<FluidDefinition> fluids, NamespacedKey id, long amount) {
+        FluidDefinition definition = fluids.get(id)
+            .orElseThrow(() -> new IllegalArgumentException("Unknown fluid: " + id));
+        return custom(id, definition.carrier(), amount);
     }
 
     /** The material is a display carrier, never a substitute for the custom identity. */

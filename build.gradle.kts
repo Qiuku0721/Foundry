@@ -140,6 +140,8 @@ java {
     }
 }
 
+tasks.withType<JavaCompile>().configureEach { options.release.set(21) }
+
 tasks {
     withType<JavaCompile> {
         options.release.set(21)

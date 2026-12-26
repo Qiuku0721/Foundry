@@ -29,6 +29,8 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
     private final Map<ItemKey, Integer> outputs = new HashMap<>();
     private NamespacedKey current;
     private Batch reserved;
+    private long reservedCost;
+    private int reservedSteps;
     private int progress;
     private MachineSnapshot previous;
     private String encoded;
@@ -51,10 +53,36 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
             Objects.checkIndex(tank, 2);
             return spec.tankCapacity();
         }
-        public long fill(FluidStack fluid, boolean simulate) { return feed.fill(fluid, simulate); }
+        public long fill(FluidStack fluid, boolean simulate) {
+            if (spec.sharedVolume() == null) return feed.fill(fluid, simulate);
+            long limit = Math.min(fluid.getAmount(), sharedUsage().available());
+            return limit == 0 ? 0 : feed.fill(fluid.withAmount(limit), simulate);
+        }
         public FluidStack drain(long amount, boolean simulate) { return product.drain(amount, simulate); }
         public FluidStack drain(FluidStack fluid, boolean simulate) { return product.drain(fluid, simulate); }
     };
+
+    public Optional<VolumeUsage> volumeUsage() {
+        return spec.sharedVolume() == null ? Optional.empty() : Optional.of(sharedUsage());
+    }
+
+    private VolumeUsage sharedUsage() {
+        var budget = spec.sharedVolume();
+        long free = budget.remaining(feed.getFluidInTank(0).getAmount(), product.getFluidInTank(0).getAmount(),
+            inputs, outputs);
+        long extra = reserved == null ? 0 : budget.expansion(reserved);
+        // A rolled but unpaid result may be waiting for the output buffer to be emptied.
+        return new VolumeUsage(budget.capacity(), budget.capacity() - free,
+            extra < 0 ? free : Math.min(free, extra));
+    }
+
+    private boolean fitsAfterConversion(Batch batch) {
+        var budget = spec.sharedVolume();
+        if (budget == null) return true;
+        long extra = budget.expansion(batch);
+        return extra >= 0 && extra <= budget.remaining(feed.getFluidInTank(0).getAmount(),
+            product.getFluidInTank(0).getAmount(), inputs, outputs);
+    }
 
     public EnergyHandler energy() { return energy; }
     public FluidHandler fluids() { return fluids; }
@@ -65,7 +93,24 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
     public Map<ItemKey, Integer> itemOutputs() { return Map.copyOf(outputs); }
     public Set<CapabilityKey<?>> getCapabilities() { return Set.of(ENERGY, FLUID, MACHINE); }
 
+    private Ports ports;
+
+    public void configurePorts(Ports layout) { ports = layout; }
+
+    @Override public long refundFluid(FluidStack fluid) {
+        long amount = volumeUsage().map(v -> Math.min(v.available(), fluid.getAmount())).orElse(fluid.getAmount());
+        return product.fill(fluid.withAmount(amount), false);
+    }
+
     public <T extends Capability> Optional<T> getCapability(CapabilityKey<T> key, Direction side) {
+        if (ports != null) {
+            if (side == null || side == Direction.UNKNOWN) return Optional.empty();
+            var mode = (key.equals(ENERGY) ? ports.energy() : ports.fluid()).getOrDefault(side, PortMode.CLOSED);
+            if (mode == PortMode.CLOSED) return Optional.empty();
+            if (key.equals(ENERGY)) return Optional.of(key.getType().cast(mode.restrict(energy)));
+            if (key.equals(FLUID)) return Optional.of(key.getType().cast(mode.restrict(fluids)));
+            return Optional.empty(); // Do not expose an unrestricted MACHINE via a sided query.
+        }
         if (key.equals(ENERGY)) return Optional.of(key.getType().cast(energy));
         if (key.equals(FLUID)) return Optional.of(key.getType().cast(fluids));
         if (key.equals(MACHINE)) return Optional.of(key.getType().cast(this));
@@ -94,6 +139,8 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         Objects.requireNonNull(type);
         if (amount < 0) throw new IllegalArgumentException("Invalid item");
         int accepted = (int) Math.min(amount, spec.itemCapacity() - count(inputs));
+        if (spec.sharedVolume() != null)
+            accepted = (int) Math.min(accepted, sharedUsage().available() / spec.sharedVolume().volumeOf(type));
         if (!simulate && accepted > 0) inputs.merge(type, accepted, Integer::sum);
         return accepted;
     }
@@ -119,7 +166,7 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         int taken = Math.min(amount, inputs.getOrDefault(Objects.requireNonNull(type), 0));
         if (!simulate && taken > 0) {
             remove(inputs, type, taken);
-            clearUnpaidBatch();
+            clearReservation();
         }
         return taken;
     }
@@ -128,13 +175,24 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         if (amount < 0) throw new IllegalArgumentException("Negative quantity");
         if (progress > 0) return FluidStack.EMPTY;
         var moved = feed.drain(amount, simulate);
-        if (!simulate && !moved.isEmpty()) clearUnpaidBatch();
+        if (!simulate && !moved.isEmpty()) clearReservation();
         return moved;
     }
 
-    private void clearUnpaidBatch() {
+    private void clearReservation() {
         current = null;
         reserved = null;
+        reservedCost = 0;
+        reservedSteps = 0;
+    }
+
+    private void reserve(Recipe recipe, Batch batch) {
+        reserved = batch;
+        current = recipe.id();
+        if (reservedSteps == 0) {
+            reservedCost = recipe.energyPerStep();
+            reservedSteps = recipe.steps();
+        }
     }
 
     private static void remove(Map<ItemKey, Integer> items, ItemKey type, int amount) {
@@ -167,7 +225,8 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         } else {
             recipe = recipes.stream().filter(r -> r.id().equals(current)
                 && r.machine().equals(getDefinitionId())).findFirst().orElse(null);
-            if (recipe == null || (reserved == null && recipe.resolver() != null)) {
+            if (recipe == null || (reserved == null && recipe.resolver() != null)
+                    || (reservedSteps == 0 && progress >= recipe.steps())) {
                 setState(BlockState.PAUSED);
                 return;
             }
@@ -178,35 +237,34 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         // Pin a rolled result even when the output buffer is temporarily full.
         // A player can still withdraw uncharged inputs before the first step.
         if (recipe.resolver() != null && (count(batch.outputs()) > spec.itemCapacity()
-                || batch.fluidOutput().getAmount() > spec.tankCapacity())) {
+                || batch.fluidOutput().getAmount() > spec.tankCapacity()
+                || (spec.sharedVolume() != null && spec.sharedVolume().expansion(batch) < 0))) {
             setState(BlockState.ERROR);
             return;
         }
-        if (recipe.resolver() != null) {
-            reserved = batch;
-            current = recipe.id();
-        }
+        // A reload can replace a recipe without changing its ID. Never combine a
+        // reserved output with the replacement's cheaper or shorter processing terms.
+        if (recipe.resolver() != null || reserved != null) reserve(recipe, batch);
         if (!batch.available(inputs, fluid)
             || count(outputs) + count(batch.outputs()) > spec.itemCapacity()
+            || !fitsAfterConversion(batch)
             || product.fill(batch.fluidOutput(), true) != batch.fluidOutput().getAmount()
-            || energy.getStored() < recipe.energyPerStep()) {
+            || energy.getStored() < (reservedSteps == 0 ? recipe.energyPerStep() : reservedCost)) {
             setState(BlockState.PAUSED);
             return;
         }
 
-        reserved = batch;
-        current = recipe.id();
-        energy.extract(recipe.energyPerStep(), false);
+        reserve(recipe, batch);
+        energy.extract(reservedCost, false);
         setState(BlockState.ACTIVE);
-        if (++progress < recipe.steps()) return;
+        if (++progress < reservedSteps) return;
 
         batch.inputs().forEach((type, amount) -> remove(inputs, type, amount));
         feed.drain(batch.fluidInput(), false);
         batch.outputs().forEach((type, amount) -> outputs.merge(type, amount, Integer::sum));
         product.fill(batch.fluidOutput(), false);
-        reserved = null;
         progress = 0;
-        current = null;
+        clearReservation();
         setState(BlockState.IDLE);
     }
 
@@ -215,11 +273,12 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
                 || !previous.feed().equals(feed.getFluidInTank(0))
                 || !previous.product().equals(product.getFluidInTank(0))
                 || previous.progress() != progress || previous.state() != getState()
+                || previous.cost() != reservedCost || previous.steps() != reservedSteps
                 || !Objects.equals(previous.reserved(), reserved)
                 || !Objects.equals(previous.recipe(), current)
                 || !previous.inputs().equals(inputs) || !previous.outputs().equals(outputs)) {
             previous = new MachineSnapshot(energy.getStored(), feed.getFluidInTank(0), product.getFluidInTank(0),
-                itemInputs(), itemOutputs(), current, progress, getState(), reserved);
+                itemInputs(), itemOutputs(), current, progress, getState(), reserved, reservedCost, reservedSteps);
             encoded = previous.encode();
         }
         return encoded;
@@ -231,6 +290,14 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
                 || saved.product().getAmount() > spec.tankCapacity()
                 || count(saved.inputs()) > spec.itemCapacity() || count(saved.outputs()) > spec.itemCapacity()) {
             throw new IllegalArgumentException("Machine capacity smaller than saved contents");
+        }
+        var budget = spec.sharedVolume();
+        if (budget != null) {
+            long free = budget.remaining(saved.feed().getAmount(), saved.product().getAmount(),
+                saved.inputs(), saved.outputs());
+            long extra = saved.reserved() == null ? 0 : budget.expansion(saved.reserved());
+            if (free < 0 || (saved.progress() > 0 && (extra < 0 || extra > free)))
+                throw new IllegalArgumentException("Shared volume too small for saved contents or active batch");
         }
         previous = null;
         energy.extract(Long.MAX_VALUE, false);
@@ -245,6 +312,8 @@ public class ProcessingMachine extends SimpleBlockInstance implements MachineRun
         outputs.putAll(saved.outputs());
         current = saved.recipe();
         reserved = saved.reserved();
+        reservedCost = saved.cost();
+        reservedSteps = saved.steps();
         progress = saved.progress();
         setState(saved.state());
     }
