@@ -83,6 +83,10 @@ public class Foundry extends JavaPlugin {
         blockManager = new BlockManager(store, this, registryManager.getRegistry(FoundryRegistries.RECIPES));
         FoundryAPI.bindBlockLookup(blockManager::getBlock);
 
+        blockManager.enableMechanics(registryManager.getRegistry(FoundryRegistries.BLOCKS));
+        FoundryAPI.bindMechanicalLookup(blockManager::mechanicalPort);
+        getServer().getGlobalRegionScheduler().runAtFixedRate(this, task -> blockManager.advanceMechanics(), 1, 1);
+
         // Initialize event system
         eventDispatcher = new BlockEventDispatcher(blockManager, getLogger());
         blockListener = new FoundryBlockListener(

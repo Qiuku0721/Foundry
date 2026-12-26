@@ -141,6 +141,10 @@ java {
 }
 
 tasks {
+    withType<JavaCompile> {
+        options.release.set(21)
+    }
+
     jar {
         archiveClassifier.set("plain")
     }

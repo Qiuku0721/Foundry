@@ -14,6 +14,7 @@ APIs directly. Folia support is experimental and needs live server testing.
 | API and utilities | Capability contracts, standard units, capacity helpers, immutable fluid stacks |
 | Energy and fluids | Bounded EU storage, single-fluid tanks in mB, simulated and partial transfers |
 | Machines | Region-local scheduling by chunk and interval, item and tank buffers, persisted progress |
+| [Mechanical power](MECHANICAL.md) | Wind samples, hand cranks, sided shafts and overload protection for machines |
 | Recipes | Dynamic registry, multi-item batches, optional fluid input and output, per-step energy cost |
 | GUI and network | Initial form, session, node and network implementations |
 

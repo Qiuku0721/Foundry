@@ -9,6 +9,9 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.NamespacedKey;
 
+import cn.epicmc.foundry.api.mechanical.MechanicalPart;
+import cn.epicmc.foundry.api.mechanical.MechanicalPort;
+
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -18,7 +21,7 @@ import java.util.logging.Level;
 final class MachineScheduler {
     private record Group(ChunkKey chunk, int interval) {}
     private static final class Batch {
-        final Set<MachineRuntime> machines = ConcurrentHashMap.newKeySet();
+        final Map<MachineRuntime, Optional<MechanicalPort>> machines = new ConcurrentHashMap<>();
         ScheduledTask task;
     }
 
@@ -53,7 +56,7 @@ final class MachineScheduler {
         this.checkpoint = checkpoint;
     }
 
-    void add(ChunkKey chunk, MachineRuntime machine) {
+    void add(ChunkKey chunk, MachineRuntime machine, MechanicalPort drive) {
         var group = new Group(chunk, machine.interval());
         var batch = batches.computeIfAbsent(group, key -> {
             var created = new Batch();
@@ -61,7 +64,7 @@ final class MachineScheduler {
                 machine.getLocation(), ignored -> run(created), key.interval(), key.interval());
             return created;
         });
-        batch.machines.add(machine);
+        batch.machines.put(machine, Optional.ofNullable(drive).filter(p -> p.part().kind() == MechanicalPart.Kind.LOAD));
     }
 
     void remove(ChunkKey chunk, MachineRuntime machine) {
@@ -77,8 +80,17 @@ final class MachineScheduler {
 
     private void run(Batch batch) {
         var byMachine = index().byMachine();
-        for (var machine : batch.machines) {
+        for (var entry : batch.machines.entrySet()) {
+            var machine = entry.getKey();
             try {
+                var drive = entry.getValue();
+                if (drive.isPresent() && !drive.get().powered()) {
+                    if (machine.getState() == BlockState.ACTIVE || machine.getState() == BlockState.IDLE) {
+                        machine.setState(BlockState.PAUSED);
+                        checkpoint.accept(machine);
+                    }
+                    continue;
+                }
                 machine.tick(byMachine.getOrDefault(machine.getDefinitionId(), List.of()));
                 checkpoint.accept(machine);
             } catch (RuntimeException e) {
