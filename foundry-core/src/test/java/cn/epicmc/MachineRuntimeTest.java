@@ -71,7 +71,17 @@ class MachineRuntimeTest {
         var plugin = stub(Plugin.class, (m, a) -> m.equals("getLogger") ? log : server);
         var registry = new SimpleRegistryManager(plugin);
         Foundry.createCoreRegistries(registry);
-        var press = new Press();
+        class RestoredPress extends ProcessingMachine {
+            RestoredPress(UUID id, Location location, Press def) {
+                super(id, def.getId(), location, def.machineSpec());
+            }
+        }
+        var press = new Press() {
+            @Override public MachineRuntime createMachine(UUID id, Location location,
+                                                         java.util.function.Supplier<MachineRuntime> standard) {
+                return new RestoredPress(id, location, this);
+            }
+        };
         registry.getMutableRegistry(BLOCKS).register(press.getId(), press);
         var recipe = new Recipe(new NamespacedKey("test", "plate"), press.getId(),
             Map.of(IRON_INGOT, 1), FluidStack.EMPTY, Map.of(IRON_NUGGET, 9), FluidStack.EMPTY, 3, 2);
@@ -96,6 +106,7 @@ class MachineRuntimeTest {
             var blocks = new BlockManager(db, plugin, registry.getRegistry(RECIPES));
             new BlockChunkListener(db, blocks, registry.getRegistry(BLOCKS), log).restore(world, 0, 0);
             Machine machine = (Machine) blocks.getBlock(at).orElseThrow();
+            assertInstanceOf(RestoredPress.class, machine);
             assertEquals(1, machine.progress());
             tasks.getFirst().run();
             assertEquals(4, machine.energy().getStored());

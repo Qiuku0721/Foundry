@@ -9,7 +9,7 @@ import org.bukkit.Location;
 import org.bukkit.plugin.Plugin;
 import cn.epicmc.foundry.api.recipe.Recipe;
 import cn.epicmc.foundry.api.registry.Registry;
-import cn.epicmc.foundry.machine.ProcessingMachine;
+import cn.epicmc.foundry.api.machine.MachineRuntime;
 
 import java.util.*;
 
@@ -33,12 +33,12 @@ public class BlockManager {
         scheduler = plugin == null ? null : new MachineScheduler(plugin, recipes, this::checkpoint);
     }
 
-    private synchronized void checkpoint(ProcessingMachine machine) {
+    private synchronized void checkpoint(MachineRuntime machine) {
         if (instances.get(machine.getUniqueId()) == machine) save(position(machine.getLocation()), machine);
     }
 
     private void detach(Position p, BlockInstance instance) {
-        if (scheduler != null && instance instanceof ProcessingMachine machine) {
+        if (scheduler != null && instance instanceof MachineRuntime machine) {
             scheduler.remove(p.chunk(), machine);
         }
         instances.remove(instance.getUniqueId());
@@ -55,10 +55,12 @@ public class BlockManager {
         if (existing != null && existing != instance) {
             throw new IllegalArgumentException("Duplicate block UUID " + id);
         }
+        if (instance instanceof MachineRuntime runtime && runtime.interval() < 1)
+            throw new IllegalArgumentException("Invalid machine interval");
         save(p, instance);
         BlockInstance previous = chunks.computeIfAbsent(p.chunk(), k -> new HashMap<>()).put(p, instance);
         if (previous != null) detach(p, previous);
-        if (scheduler != null && instance instanceof ProcessingMachine machine) {
+        if (scheduler != null && instance instanceof MachineRuntime machine) {
             scheduler.add(p.chunk(), machine);
         }
         instances.put(id, instance);
@@ -67,7 +69,7 @@ public class BlockManager {
     private void save(Position p, BlockInstance instance) {
         if (store != null) {
             store.put(new Row(p, instance.getUniqueId(), instance.getDefinitionId().toString(),
-                instance.getState().name(), instance instanceof ProcessingMachine machine ? machine.snapshot() : ""));
+                instance.getState().name(), instance instanceof MachineRuntime machine ? machine.snapshot() : ""));
         }
     }
 
