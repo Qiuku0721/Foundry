@@ -12,14 +12,14 @@ APIs directly. Folia support is experimental and needs live server testing.
 | Custom blocks | Item ID lookup, placement factories, interaction hooks, break and explosion handling |
 | Storage | SQLite snapshots of block identity, world coordinates, definition and operational state |
 | API and utilities | Capability contracts, standard units, capacity helpers, immutable fluid stacks |
-| Energy and fluids | Bounded EU storage, single-fluid tanks, [mixtures and shared solid/fluid volume](FLUIDS.md) |
+| Energy and fluids | Bounded EU storage, single-fluid tanks, [mixtures and shared solid/fluid volume](documentary/FLUIDS.md) |
 | Machines | Region-local scheduling by chunk and interval, item and tank buffers, persisted progress |
-| [Mechanical power](MECHANICAL.md) | Wind samples, hand cranks, sided shafts and overload protection for machines |
+| [Mechanical power](documentary/MECHANICAL.md) | Wind samples, hand cranks, sided shafts and overload protection for machines |
 | Recipes | Dynamic registry, multi-item batches, optional fluid input and output, per-step energy cost |
-| [Thermal API](THERMAL.md) | Opt-in heat buffers, registered fuels, processing thresholds and region-local water cooling |
+| [Thermal API](documentary/THERMAL.md) | Opt-in heat buffers, registered fuels, processing thresholds and region-local water cooling |
 | GUI and network | Initial form, session, node and network implementations |
 
-Addons can request [pumped fluid transfers through directional ports](PIPES.md).
+Addons can request [pumped fluid transfers through directional ports](documentary/PIPES.md).
 Automatic pipe transport, entity support and independent platform adapters are
 still under development. The design documents describe some planned features.
 
@@ -55,7 +55,7 @@ existing demo permission. Invalid YAML or out-of-range values leave the active
 recipe unchanged. Try changing the yield mid-batch: the reserved batch keeps
 its output and cost, the next one uses the new values.
 
-See [registry reloads and migration](PROCESSING.md#registry-reloads) for the API.
+See [registry reloads and migration](documentary/PROCESSING.md#registry-reloads) for the API.
 
 ## Processing API
 
