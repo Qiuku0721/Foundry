@@ -89,6 +89,15 @@ final class MachineScheduler {
             try {
                 // Keep removed definitions dormant, preserving their payload and disabled state.
                 if (definitions != null && !definitions.contains(machine.getDefinitionId())) continue;
+                var drive = entry.getValue();
+                if (drive.isPresent() && !drive.get().powered()) {
+                    var state = machine.getState();
+                    if (state == BlockState.ACTIVE || state == BlockState.IDLE) {
+                        machine.setState(BlockState.PAUSED);
+                        checkpoint.accept(machine);
+                    }
+                    continue;
+                }
                 machine.tick(byMachine.getOrDefault(machine.getDefinitionId(), List.of()));
                 checkpoint.accept(machine);
             } catch (RuntimeException e) {
