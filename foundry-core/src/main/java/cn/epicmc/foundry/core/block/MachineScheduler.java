@@ -1,5 +1,6 @@
 package cn.epicmc.foundry.core.block;
 
+import cn.epicmc.foundry.api.block.BlockDefinition;
 import cn.epicmc.foundry.api.block.BlockState;
 import cn.epicmc.foundry.api.recipe.Recipe;
 import cn.epicmc.foundry.api.registry.Registry;
@@ -25,31 +26,34 @@ final class MachineScheduler {
     private final Map<Group, Batch> batches = new HashMap<>();
     private final Plugin plugin;
     private final Registry<Recipe> recipes;
+    private final Registry<BlockDefinition> definitions;
     private final Consumer<MachineRuntime> checkpoint;
-    private record Index(int size, Map<NamespacedKey, List<Recipe>> byMachine) {}
-    private volatile Index index = new Index(0, Map.of());
+    private record Index(long revision, Map<NamespacedKey, List<Recipe>> byMachine) {}
+    private volatile Index index = new Index(-1, Map.of());
 
-    // Foundry registries are append-only. Rebuild only when an addon adds recipes.
+    // A same-ID replacement or remove/add pair can leave the recipe count unchanged.
     private Index index() {
         Index current = index;
-        if (current.size() == recipes.size()) return current;
+        if (current.revision() == recipes.revision()) return current;
         synchronized (this) {
-            int size = recipes.size();
-            if (index.size() != size) {
+            long revision = recipes.revision();
+            if (index.revision() != revision) {
                 Map<NamespacedKey, List<Recipe>> grouped = new HashMap<>();
                 for (Recipe recipe : recipes.values()) {
                     grouped.computeIfAbsent(recipe.machine(), ignored -> new ArrayList<>()).add(recipe);
                 }
                 grouped.replaceAll((key, list) -> List.copyOf(list));
-                index = new Index(size, grouped);
+                index = new Index(revision, Map.copyOf(grouped));
             }
             return index;
         }
     }
 
-    MachineScheduler(Plugin plugin, Registry<Recipe> recipes, Consumer<MachineRuntime> checkpoint) {
+    MachineScheduler(Plugin plugin, Registry<Recipe> recipes, Registry<BlockDefinition> definitions,
+                     Consumer<MachineRuntime> checkpoint) {
         this.plugin = plugin;
         this.recipes = recipes;
+        this.definitions = definitions;
         this.checkpoint = checkpoint;
     }
 
@@ -79,6 +83,8 @@ final class MachineScheduler {
         var byMachine = index().byMachine();
         for (var machine : batch.machines) {
             try {
+                // Keep removed definitions dormant, preserving their payload and disabled state.
+                if (definitions != null && !definitions.contains(machine.getDefinitionId())) continue;
                 machine.tick(byMachine.getOrDefault(machine.getDefinitionId(), List.of()));
                 checkpoint.accept(machine);
             } catch (RuntimeException e) {

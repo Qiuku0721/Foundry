@@ -124,6 +124,33 @@ class ProcessingTest {
         assertEquals(1, copy.extract(GOLD_NUGGET, 1, false));
     }
 
+    @Test void versionTwoReservationPinsCostOnFirstResumeAndSurvivesAnotherReload() {
+        var first = machine();
+        first.insert(COAL, 1, false);
+        first.energy().insert(10, false);
+        Recipe initial = new Recipe(id("old"), id("mill"), Map.of(COAL, 1), FluidStack.EMPTY,
+            Map.of(IRON_NUGGET, 3), FluidStack.EMPTY, 2, 3);
+        first.tick(List.of(initial));
+        // v2 ended immediately before the new cost (long) and step count (int).
+        var bytes = Base64.getDecoder().decode(first.snapshot());
+        var legacy = Arrays.copyOf(bytes, bytes.length - Long.BYTES - Integer.BYTES);
+        java.nio.ByteBuffer.wrap(legacy).putInt(2);
+        var second = machine();
+        second.loadSnapshot(Base64.getEncoder().encodeToString(legacy));
+        second.tick(List.of(initial));
+        assertEquals(2, second.progress());
+        var last = machine();
+        last.loadSnapshot(second.snapshot());
+        var replacement = new Recipe(initial.id(), initial.machine(), initial.inputs(), FluidStack.EMPTY,
+            Map.of(GOLD_NUGGET, 1), FluidStack.EMPTY, 0, 1);
+        last.tick(List.of(replacement));
+        assertEquals(4, last.energy().getStored());
+        assertEquals(3, last.extract(IRON_NUGGET, 3, false));
+        last.insert(COAL, 1, false);
+        last.tick(List.of(replacement));
+        assertEquals(1, last.extract(GOLD_NUGGET, 1, false));
+    }
+
     @Test void readsVersionOneInProgressBatch() throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
