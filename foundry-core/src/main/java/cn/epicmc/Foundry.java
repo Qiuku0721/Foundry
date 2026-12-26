@@ -91,6 +91,10 @@ public class Foundry extends JavaPlugin {
         FoundryAPI.bindFluidNetwork(blockManager.enableTransfers(this,
             registryManager.getRegistry(FoundryRegistries.BLOCKS)));
 
+        blockManager.enableMechanics(registryManager.getRegistry(FoundryRegistries.BLOCKS));
+        FoundryAPI.bindMechanicalLookup(blockManager::mechanicalPort);
+        getServer().getGlobalRegionScheduler().runAtFixedRate(this, task -> blockManager.advanceMechanics(), 1, 1);
+
         // Initialize event system
         eventDispatcher = new BlockEventDispatcher(blockManager, getLogger());
         blockListener = new FoundryBlockListener(

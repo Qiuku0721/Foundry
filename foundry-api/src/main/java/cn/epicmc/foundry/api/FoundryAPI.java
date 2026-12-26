@@ -1,5 +1,6 @@
 package cn.epicmc.foundry.api;
 
+import cn.epicmc.foundry.api.mechanical.MechanicalPort;
 import cn.epicmc.foundry.api.registry.RegistryManager;
 import com.google.common.annotations.Beta;
 
@@ -47,6 +48,18 @@ public final class FoundryAPI {
      */
     private static final AtomicReference<RegistryManager> registryManager =
         new AtomicReference<>();
+
+    private static volatile Function<Location, Optional<MechanicalPort>> mechanical = at -> Optional.empty();
+
+    /** Internal runtime binding. */
+    public static void bindMechanicalLookup(Function<Location, Optional<MechanicalPort>> provider) {
+        mechanical = provider;
+    }
+
+    /** Resolve on the owning region. Reacquire after unload or replacement. */
+    public static Optional<MechanicalPort> getMechanicalPort(Location at) {
+        return mechanical.apply(at);
+    }
 
     private static volatile Function<Location, Optional<BlockInstance>> lookup = at -> Optional.empty();
 
@@ -135,6 +148,7 @@ public final class FoundryAPI {
      * clear the registry manager reference.
      */
     public static void shutdown() {
+        mechanical = at -> Optional.empty();
         lookup = at -> Optional.empty();
         network = null;
         registryManager.set(null);

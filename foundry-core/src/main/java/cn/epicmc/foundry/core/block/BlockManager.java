@@ -16,6 +16,9 @@ import org.bukkit.plugin.Plugin;
 import cn.epicmc.foundry.api.recipe.Recipe;
 import cn.epicmc.foundry.api.registry.Registry;
 import cn.epicmc.foundry.api.machine.MachineRuntime;
+import cn.epicmc.foundry.api.block.BlockDefinition;
+import cn.epicmc.foundry.api.mechanical.MechanicalDefinition;
+import cn.epicmc.foundry.api.mechanical.MechanicalPort;
 
 import java.util.*;
 
@@ -25,6 +28,20 @@ public class BlockManager {
     private final Map<UUID, BlockInstance> instances = new HashMap<>();
     private final DatabaseManager store;
     private final MachineScheduler scheduler;
+
+    private final MechanicalGrid grid = new MechanicalGrid();
+    private Registry<BlockDefinition> definitions;
+
+    public synchronized void enableMechanics(Registry<BlockDefinition> definitions) {
+        if (this.definitions != null || !instances.isEmpty()) throw new IllegalStateException("Already started");
+        this.definitions = Objects.requireNonNull(definitions);
+    }
+
+    public void advanceMechanics() { grid.advance(); }
+
+    public Optional<MechanicalPort> mechanicalPort(Location at) {
+        return Optional.ofNullable(grid.get(position(at)));
+    }
 
     public BlockManager() {
         this(null);
@@ -81,6 +98,7 @@ public class BlockManager {
     }
 
     private void detach(Position p, BlockInstance instance) {
+        grid.remove(p);
         if (scheduler != null && instance instanceof MachineRuntime machine) {
             scheduler.remove(p.chunk(), machine);
         }
@@ -99,14 +117,18 @@ public class BlockManager {
         if (existing != null && existing != instance) {
             throw new IllegalArgumentException("Duplicate block UUID " + id);
         }
+        var definition = definitions == null ? null : definitions.get(instance.getDefinitionId()).orElse(null);
+        var part = definition instanceof MechanicalDefinition mechanical
+            ? Objects.requireNonNull(mechanical.mechanicalPart(instance)) : null;
         if (instance instanceof MachineRuntime runtime && runtime.interval() < 1)
             throw new IllegalArgumentException("Invalid machine interval");
         var node = prepare(p, instance);
         save(p, instance);
         BlockInstance previous = chunks.computeIfAbsent(p.chunk(), k -> new HashMap<>()).put(p, instance);
         if (previous != null) detach(p, previous);
+        var drive = part == null ? null : grid.attach(p, part);
         if (scheduler != null && instance instanceof MachineRuntime machine) {
-            scheduler.add(p.chunk(), machine);
+            scheduler.add(p.chunk(), machine, drive);
         }
         instances.put(id, instance);
         if (node != null) transfers.routes.add(node);
